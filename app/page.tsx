@@ -4,8 +4,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
-import SubscribeForm from "@/app/components/SubscribeForm"
-import SubscribePopup from "@/app/components/SubscribePopup";
+import SubscribeForm from "@/app/components/SubscribeForm";
 
 type Opportunity = {
   id: string | number;
@@ -179,9 +178,8 @@ function matchesCategory(
   opportunity: Opportunity,
   requested: string
 ): boolean {
-  return categoryValues(opportunity.category).some(
-    (category) =>
-      category.toLowerCase().includes(requested.toLowerCase())
+  return categoryValues(opportunity.category).some((category) =>
+    category.toLowerCase().includes(requested.toLowerCase())
   );
 }
 
@@ -189,9 +187,7 @@ function parseDeadline(value: string | null): Date | null {
   if (!value) return null;
 
   const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(value);
-  const date = new Date(
-    dateOnly ? `${value}T12:00:00` : value
-  );
+  const date = new Date(dateOnly ? `${value}T12:00:00` : value);
 
   if (Number.isNaN(date.getTime())) return null;
 
@@ -311,7 +307,7 @@ function OpportunityCard({
             </p>
           )}
 
-          <div className="mt-auto flex items-center justify-between gap-3 border-t border-slate-100 pt-4 mt-5">
+          <div className="mt-auto mt-5 flex items-center justify-between gap-3 border-t border-slate-100 pt-4">
             <div>
               <p className="text-xs text-slate-500">Deadline</p>
               <p className="mt-1 text-sm font-semibold text-slate-800">
@@ -454,7 +450,6 @@ export default function Home() {
       <div className="bg-slate-950 px-4 py-2 text-center text-xs font-medium text-white sm:text-sm">
         Your next opportunity could change everything. Start exploring today.
       </div>
-      <SubscribePopup />
 
       {/* Hero */}
       <section className="relative overflow-hidden bg-slate-950">
@@ -898,7 +893,7 @@ export default function Home() {
         </div>
       </section>
 
-      {/* Email subscription form */}
+      {/* Regular email subscription form remains */}
       <SubscribeForm />
     </main>
   );
