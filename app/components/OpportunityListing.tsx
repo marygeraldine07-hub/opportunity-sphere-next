@@ -23,6 +23,12 @@ type Opportunity = {
   description?: string | null;
 };
 
+type SortOption =
+  | "newest"
+  | "oldest"
+  | "deadline-soonest"
+  | "deadline-latest";
+
 const PAGE_SIZE = 12;
 
 const CATEGORIES = [
@@ -137,7 +143,6 @@ function formatDeadline(deadline?: string | null): string {
     return "Check official website";
   }
 
-  // Handle date-only strings without timezone shifts.
   const date = new Date(`${deadline}T00:00:00`);
 
   if (Number.isNaN(date.getTime())) {
@@ -151,7 +156,9 @@ function formatDeadline(deadline?: string | null): string {
   });
 }
 
-function formatDateAdded(createdAt?: string | null): string {
+function formatDateAdded(
+  createdAt?: string | null
+): string {
   if (!createdAt) {
     return "Date unavailable";
   }
@@ -176,6 +183,32 @@ function getOpportunityUrl(item: Opportunity): string {
   )}`;
 }
 
+function getDeadlineTimestamp(
+  deadline?: string | null
+): number | null {
+  if (!deadline) {
+    return null;
+  }
+
+  const timestamp = new Date(
+    `${deadline}T00:00:00`
+  ).getTime();
+
+  return Number.isFinite(timestamp) ? timestamp : null;
+}
+
+function getCreatedTimestamp(
+  createdAt?: string | null
+): number {
+  if (!createdAt) {
+    return 0;
+  }
+
+  const timestamp = new Date(createdAt).getTime();
+
+  return Number.isFinite(timestamp) ? timestamp : 0;
+}
+
 type Props = {
   category?: string;
 };
@@ -192,6 +225,7 @@ export default function OpportunityListing({
   const [search, setSearch] = useState("");
   const [country, setCountry] = useState("all");
   const [funding, setFunding] = useState("all");
+  const [sortBy, setSortBy] = useState<SortOption>("newest");
   const [page, setPage] = useState(1);
 
   useEffect(() => {
@@ -316,18 +350,77 @@ export default function OpportunityListing({
     });
   }, [opportunities, category, search, country, funding]);
 
+  const sorted = useMemo(() => {
+    const result = [...filtered];
+
+    result.sort((a, b) => {
+      if (sortBy === "oldest") {
+        return (
+          getCreatedTimestamp(a.created_at) -
+          getCreatedTimestamp(b.created_at)
+        );
+      }
+
+      if (
+        sortBy === "deadline-soonest" ||
+        sortBy === "deadline-latest"
+      ) {
+        const aDeadline = getDeadlineTimestamp(a.deadline);
+        const bDeadline = getDeadlineTimestamp(b.deadline);
+
+        // Items with valid deadlines come before items
+        // without deadlines.
+        if (aDeadline === null && bDeadline !== null) {
+          return 1;
+        }
+
+        if (aDeadline !== null && bDeadline === null) {
+          return -1;
+        }
+
+        if (aDeadline === null && bDeadline === null) {
+          return (
+            getCreatedTimestamp(b.created_at) -
+            getCreatedTimestamp(a.created_at)
+          );
+        }
+
+        if (aDeadline === bDeadline) {
+          return (
+            getCreatedTimestamp(b.created_at) -
+            getCreatedTimestamp(a.created_at)
+          );
+        }
+
+        if (sortBy === "deadline-soonest") {
+          return aDeadline! - bDeadline!;
+        }
+
+        return bDeadline! - aDeadline!;
+      }
+
+      // Default: newest first.
+      return (
+        getCreatedTimestamp(b.created_at) -
+        getCreatedTimestamp(a.created_at)
+      );
+    });
+
+    return result;
+  }, [filtered, sortBy]);
+
   useEffect(() => {
     setPage(1);
-  }, [category, search, country, funding]);
+  }, [category, search, country, funding, sortBy]);
 
   const totalPages = Math.max(
     1,
-    Math.ceil(filtered.length / PAGE_SIZE)
+    Math.ceil(sorted.length / PAGE_SIZE)
   );
 
   const currentPage = Math.min(page, totalPages);
 
-  const visible = filtered.slice(
+  const visible = sorted.slice(
     (currentPage - 1) * PAGE_SIZE,
     currentPage * PAGE_SIZE
   );
@@ -460,6 +553,34 @@ export default function OpportunityListing({
           </div>
         </div>
 
+        {/* Sorting is available only on OpportunityListing pages. */}
+        <div className="mt-5 max-w-sm">
+          <label
+            htmlFor="opportunity-sort"
+            className="mb-2 block text-sm font-semibold text-slate-800"
+          >
+            Sort opportunities by
+          </label>
+
+          <select
+            id="opportunity-sort"
+            value={sortBy}
+            onChange={(event) =>
+              setSortBy(event.target.value as SortOption)
+            }
+            className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm outline-none focus:border-emerald-700 focus:ring-2 focus:ring-emerald-100"
+          >
+            <option value="newest">Newest first</option>
+            <option value="oldest">Oldest first</option>
+            <option value="deadline-soonest">
+              Deadline: soonest first
+            </option>
+            <option value="deadline-latest">
+              Deadline: latest first
+            </option>
+          </select>
+        </div>
+
         <div className="mt-6 flex flex-wrap gap-2">
           {CATEGORIES.map((item) => (
             <Link
@@ -485,8 +606,8 @@ export default function OpportunityListing({
             <p className="mt-1 text-sm text-slate-600">
               {loading
                 ? "Loading opportunities..."
-                : `${filtered.length} ${
-                    filtered.length === 1
+                : `${sorted.length} ${
+                    sorted.length === 1
                       ? "opportunity"
                       : "opportunities"
                   } found`}
@@ -518,7 +639,7 @@ export default function OpportunityListing({
           </div>
         )}
 
-        {!loading && !error && filtered.length === 0 && (
+        {!loading && !error && sorted.length === 0 && (
           <div className="mt-8 rounded-2xl border border-slate-200 bg-white px-6 py-14 text-center">
             <h3 className="text-xl font-bold">
               No matching opportunities found
@@ -534,6 +655,7 @@ export default function OpportunityListing({
                 setSearch("");
                 setCountry("all");
                 setFunding("all");
+                setSortBy("newest");
               }}
               className="mt-5 rounded-xl bg-emerald-800 px-5 py-3 font-bold text-white hover:bg-emerald-900"
             >
