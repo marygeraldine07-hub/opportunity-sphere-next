@@ -1,0 +1,1085 @@
+
+"use client";
+
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+} from "react";
+import { useRouter } from "next/navigation";
+import { supabase } from "@/lib/supabase";
+
+const categories = [
+  "Scholarship",
+  "Job",
+  "Internship",
+  "Grant",
+  "Conference",
+  "Fellowship",
+  "Competition",
+  "Course & Training",
+  "Study Abroad",
+  "PhD & Research",
+];
+
+const fieldOptions = [
+  "All Fields",
+  "Agriculture & Agricultural Sciences",
+  "Arts & Humanities",
+  "Business & Management",
+  "Computer Science & IT",
+  "Education",
+  "Engineering",
+  "Environmental Sciences",
+  "Health & Medical Sciences",
+  "Law",
+  "Life Sciences",
+  "Natural Sciences",
+  "Physical Sciences",
+  "Social Sciences",
+  "Economics",
+  "Finance & Accounting",
+  "Communication & Media",
+  "Development Studies",
+  "Political Science",
+  "Psychology",
+  "Mathematics & Statistics",
+  "Architecture & Built Environment",
+  "Other",
+];
+
+const studyLevelOptions = [
+  "High School",
+  "Undergraduate",
+  "Diploma",
+  "Postgraduate Diploma",
+  "Honours",
+  "Master's",
+  "Graduate",
+  "PhD",
+  "Postdoctoral",
+  "Professional",
+  "Researchers",
+  "Faculty & Academics",
+  "All Levels",
+  "Not Applicable",
+];
+
+const fundingOptions = [
+  "Fully Funded",
+  "Partially Funded",
+  "Paid",
+  "Unfunded",
+];
+
+const MAX_IMAGE_SIZE = 100 * 1024;
+const MAX_ORIGINAL_IMAGE_SIZE = 10 * 1024 * 1024;
+
+type OpportunityFormData = {
+  title: string;
+  organization: string;
+  category: string[];
+  country: string;
+  field: string[];
+  study_level: string[];
+  funding: string;
+  deadline: string;
+  description: string;
+  application_link: string;
+  image_url: string;
+  featured: boolean;
+};
+
+const initialFormData: OpportunityFormData = {
+  title: "",
+  organization: "",
+  category: [],
+  country: "",
+  field: [],
+  study_level: [],
+  funding: "",
+  deadline: "",
+  description: "",
+  application_link: "",
+  image_url: "",
+  featured: false,
+};
+
+// FIXED: Explicitly type the intermediate values and array items.
+function cleanStudyLevels(value: unknown): string[] {
+  if (value === null || value === undefined || value === "") {
+    return [];
+  }
+
+  let result: unknown = value;
+
+  if (Array.isArray(result)) {
+    result = result.flat(Infinity);
+  }
+
+  if (typeof result !== "string") {
+    if (Array.isArray(result)) {
+      return result
+        .map((item: unknown) => String(item).trim())
+        .filter((item: string) => Boolean(item));
+    }
+
+    result = String(result);
+  }
+
+  // TypeScript now knows result is a string in this branch.
+  let text: string = String(result);
+
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const trimmed = text.trim();
+
+    if (!trimmed.startsWith("[") && !trimmed.startsWith('"')) {
+      break;
+    }
+
+    try {
+      const parsed: unknown = JSON.parse(trimmed);
+
+      if (Array.isArray(parsed)) {
+        text = parsed
+          .flat(Infinity)
+          .map((item: unknown) => String(item))
+          .join(", ");
+      } else if (typeof parsed === "string") {
+        text = parsed;
+      } else {
+        text = String(parsed);
+      }
+    } catch {
+      break;
+    }
+  }
+
+  return text
+    .replace(/[\[\]"\\]/g, "")
+    .split(",")
+    .map((item: string) => item.trim())
+    .filter((item: string) => Boolean(item));
+}
+
+function normalizeStringArray(value: unknown): string[] {
+  if (Array.isArray(value)) {
+    return value
+      .filter((item): item is string => typeof item === "string")
+      .map((item: string) => item.trim())
+      .filter((item: string) => Boolean(item));
+  }
+
+  if (typeof value === "string" && value.trim()) {
+    return [value.trim()];
+  }
+
+  return [];
+}
+
+function formatDeadline(value: unknown): string {
+  if (!value) {
+    return "";
+  }
+
+  const text = String(value);
+
+  // Avoid timezone shifting a database date such as 2026-11-30.
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) {
+    return text;
+  }
+
+  const date = new Date(text);
+
+  if (!Number.isNaN(date.getTime())) {
+    return date.toISOString().slice(0, 10);
+  }
+
+  return text.slice(0, 10);
+}
+
+function createCanvasBlob(
+  canvas: HTMLCanvasElement,
+  quality: number,
+): Promise<Blob> {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob(
+      (blob) => {
+        if (!blob) {
+          reject(new Error("Unable to compress the image."));
+          return;
+        }
+
+        resolve(blob);
+      },
+      "image/webp",
+      quality,
+    );
+  });
+}
+
+async function compressImage(file: File): Promise<File> {
+  const objectUrl = URL.createObjectURL(file);
+  const image = new Image();
+
+  try {
+    await new Promise<void>((resolve, reject) => {
+      image.onload = () => resolve();
+      image.onerror = () =>
+        reject(new Error("Unable to read this image file."));
+      image.src = objectUrl;
+    });
+
+    let width = image.naturalWidth;
+    let height = image.naturalHeight;
+
+    if (!width || !height) {
+      throw new Error("The selected image has invalid dimensions.");
+    }
+
+    const initialScale = Math.min(1, 1200 / width, 1200 / height);
+
+    width = Math.max(1, Math.round(width * initialScale));
+    height = Math.max(1, Math.round(height * initialScale));
+
+    const canvas = document.createElement("canvas");
+    const context = canvas.getContext("2d");
+
+    if (!context) {
+      throw new Error("Your browser could not process this image.");
+    }
+
+    const qualityLevels = [0.82, 0.72, 0.62, 0.52, 0.42];
+
+    for (
+      let dimensionAttempt = 0;
+      dimensionAttempt < 12;
+      dimensionAttempt += 1
+    ) {
+      canvas.width = width;
+      canvas.height = height;
+
+      context.clearRect(0, 0, width, height);
+      context.drawImage(image, 0, 0, width, height);
+
+      for (const quality of qualityLevels) {
+        const blob = await createCanvasBlob(canvas, quality);
+
+        if (blob.size <= MAX_IMAGE_SIZE) {
+          return new File(
+            [blob],
+            `opportunity-${Date.now()}.webp`,
+            { type: "image/webp" },
+          );
+        }
+      }
+
+      width = Math.max(1, Math.round(width * 0.8));
+      height = Math.max(1, Math.round(height * 0.8));
+    }
+
+    throw new Error(
+      "This image could not be compressed to 100 KB. Please choose a simpler or smaller image.",
+    );
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+export default function EditOpportunityForm({
+  id,
+}: {
+  id: string;
+}) {
+  const router = useRouter();
+
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [errorMessage, setErrorMessage] = useState("");
+  const [selectedImage, setSelectedImage] = useState<File | null>(null);
+  const [imagePreview, setImagePreview] = useState("");
+
+  const previewObjectUrl = useRef<string | null>(null);
+
+  const [formData, setFormData] =
+    useState<OpportunityFormData>(initialFormData);
+
+  const clearTemporaryPreview = useCallback(() => {
+    if (previewObjectUrl.current) {
+      URL.revokeObjectURL(previewObjectUrl.current);
+      previewObjectUrl.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      clearTemporaryPreview();
+    };
+  }, [clearTemporaryPreview]);
+
+  // Load the opportunity and confirm that the user has an active session.
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadOpportunity() {
+      setLoading(true);
+      setErrorMessage("");
+
+      try {
+        if (!id) {
+          throw new Error("The opportunity ID is missing from the URL.");
+        }
+
+        const {
+          data: { user },
+          error: authError,
+        } = await supabase.auth.getUser();
+
+        if (authError) {
+          throw authError;
+        }
+
+        if (!user) {
+          router.replace("/admin/login");
+          return;
+        }
+
+        const { data, error } = await supabase
+          .from("Opportunities")
+          .select("*")
+          .eq("id", id)
+          .single();
+
+        if (error) {
+          throw error;
+        }
+
+        if (!data) {
+          throw new Error("Opportunity not found.");
+        }
+
+        if (cancelled) {
+          return;
+        }
+
+        const loadedForm: OpportunityFormData = {
+          title: data.title ?? "",
+          organization: data.organization ?? "",
+          category: normalizeStringArray(data.category),
+          country: data.country ?? "",
+          field: normalizeStringArray(data.field),
+          study_level: cleanStudyLevels(data.study_level),
+          funding: data.funding ?? "",
+          deadline: formatDeadline(data.deadline),
+          description: data.description ?? "",
+          application_link: data.application_link ?? "",
+          image_url: data.image_url ?? "",
+          featured: Boolean(data.featured),
+        };
+
+        setFormData(loadedForm);
+        setImagePreview(loadedForm.image_url);
+      } catch (error: unknown) {
+        if (!cancelled) {
+          setErrorMessage(
+            error instanceof Error
+              ? error.message
+              : "Unable to load this opportunity.",
+          );
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
+    }
+
+    void loadOpportunity();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [id, router]);
+
+  function handleChange(
+    event: ChangeEvent<
+      HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
+    >,
+  ) {
+    const target = event.target;
+    const { name, value } = target;
+
+    if (
+      target instanceof HTMLInputElement &&
+      target.type === "checkbox"
+    ) {
+      const checked = target.checked;
+
+      setFormData((current) => ({
+        ...current,
+        [name]: checked,
+      }));
+
+      return;
+    }
+
+    setFormData((current) => ({
+      ...current,
+      [name]: value,
+    }));
+  }
+
+  function handleCategoryChange(category: string) {
+    setFormData((current) => {
+      const alreadySelected = current.category.includes(category);
+
+      return {
+        ...current,
+        category: alreadySelected
+          ? current.category.filter((item) => item !== category)
+          : [...current.category, category],
+      };
+    });
+  }
+
+  function handleFieldChange(field: string) {
+    setFormData((current) => {
+      const alreadySelected = current.field.includes(field);
+
+      if (field === "All Fields") {
+        return {
+          ...current,
+          field: alreadySelected ? [] : ["All Fields"],
+        };
+      }
+
+      const otherFields = current.field.filter(
+        (item) => item !== "All Fields",
+      );
+
+      return {
+        ...current,
+        field: alreadySelected
+          ? otherFields.filter((item) => item !== field)
+          : [...otherFields, field],
+      };
+    });
+  }
+
+  function handleStudyLevelChange(level: string) {
+    setFormData((current) => {
+      const alreadySelected = current.study_level.includes(level);
+
+      return {
+        ...current,
+        study_level: alreadySelected
+          ? current.study_level.filter((item) => item !== level)
+          : [...current.study_level, level],
+      };
+    });
+  }
+
+  async function handleImageChange(
+    event: ChangeEvent<HTMLInputElement>,
+  ) {
+    const file = event.target.files?.[0];
+
+    if (!file) {
+      return;
+    }
+
+    setErrorMessage("");
+    setSelectedImage(null);
+
+    const allowedTypes = [
+      "image/jpeg",
+      "image/png",
+      "image/webp",
+    ];
+
+    if (!allowedTypes.includes(file.type)) {
+      setErrorMessage(
+        "Please select a JPG, PNG, or WebP image. Animated GIFs are not supported.",
+      );
+      event.target.value = "";
+      return;
+    }
+
+    if (file.size > MAX_ORIGINAL_IMAGE_SIZE) {
+      setErrorMessage(
+        "Please choose an original image smaller than 10 MB.",
+      );
+      event.target.value = "";
+      return;
+    }
+
+    clearTemporaryPreview();
+
+    const newPreviewUrl = URL.createObjectURL(file);
+    previewObjectUrl.current = newPreviewUrl;
+    setImagePreview(newPreviewUrl);
+
+    try {
+      const compressed = await compressImage(file);
+      setSelectedImage(compressed);
+    } catch (error: unknown) {
+      clearTemporaryPreview();
+      setImagePreview(formData.image_url);
+      setSelectedImage(null);
+
+      setErrorMessage(
+        error instanceof Error
+          ? error.message
+          : "Unable to process the selected image.",
+      );
+
+      event.target.value = "";
+    }
+  }
+
+  async function uploadImage(): Promise<string | null> {
+    // If no new image was selected, retain the existing image URL.
+    if (!selectedImage) {
+      return formData.image_url.trim() || null;
+    }
+
+    if (selectedImage.size > MAX_IMAGE_SIZE) {
+      throw new Error(
+        "The compressed image exceeds 100 KB. Please select another image.",
+      );
+    }
+
+    const safeTitle =
+      formData.title
+        .toLowerCase()
+        .trim()
+        .replace(/[^a-z0-9\s-]/g, "")
+        .replace(/\s+/g, "-")
+        .replace(/-+/g, "-") || "opportunity";
+
+    const filePath =
+      `opportunities/${safeTitle}-${Date.now()}.webp`;
+
+    const { error: uploadError } = await supabase.storage
+      .from("opportunity-images")
+      .upload(filePath, selectedImage, {
+        cacheControl: "31536000",
+        contentType: "image/webp",
+        upsert: false,
+      });
+
+    if (uploadError) {
+      throw uploadError;
+    }
+
+    const { data } = supabase.storage
+      .from("opportunity-images")
+      .getPublicUrl(filePath);
+
+    if (!data?.publicUrl) {
+      throw new Error(
+        "Unable to create a public URL for the uploaded image.",
+      );
+    }
+
+    return data.publicUrl;
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setErrorMessage("");
+
+    if (!id) {
+      setErrorMessage("The opportunity ID is missing.");
+      return;
+    }
+
+    if (!formData.title.trim()) {
+      setErrorMessage("Please enter an opportunity title.");
+      return;
+    }
+
+    if (!formData.organization.trim()) {
+      setErrorMessage("Please enter the organization.");
+      return;
+    }
+
+    if (formData.category.length === 0) {
+      setErrorMessage("Please select at least one category.");
+      return;
+    }
+
+    if (formData.field.length === 0) {
+      setErrorMessage("Please select at least one field of study.");
+      return;
+    }
+
+    if (formData.study_level.length === 0) {
+      setErrorMessage("Please select at least one study level.");
+      return;
+    }
+
+    if (!formData.description.trim()) {
+      setErrorMessage("Please enter the opportunity description.");
+      return;
+    }
+
+    setSaving(true);
+
+    try {
+      const {
+        data: { user },
+        error: authError,
+      } = await supabase.auth.getUser();
+
+      if (authError) {
+        throw authError;
+      }
+
+      if (!user) {
+        router.replace("/admin/login");
+        return;
+      }
+
+      const finalImageUrl = await uploadImage();
+
+      const updateData = {
+        title: formData.title.trim(),
+        organization: formData.organization.trim(),
+        category: formData.category,
+        country: formData.country.trim(),
+        field: formData.field,
+        study_level: formData.study_level,
+        funding: formData.funding.trim(),
+        deadline: formData.deadline || null,
+        description: formData.description.trim(),
+        application_link: formData.application_link.trim(),
+        image_url: finalImageUrl,
+        featured: formData.featured,
+      };
+
+      const { data, error } = await supabase
+        .from("Opportunities")
+        .update(updateData)
+        .eq("id", id)
+        .select("id");
+
+      if (error) {
+        throw error;
+      }
+
+      if (!data || data.length === 0) {
+        throw new Error(
+          "No opportunity was updated. Check your Supabase Row Level Security policies and admin permissions.",
+        );
+      }
+
+      router.push("/admin");
+      router.refresh();
+    } catch (error: unknown) {
+      setErrorMessage(
+        error instanceof Error
+          ? error.message
+          : "Something went wrong while updating the opportunity.",
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const inputClass =
+    "mt-2 w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-gray-900 outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-100";
+
+  const labelClass = "block text-sm font-semibold text-gray-800";
+
+  const sectionClass =
+    "rounded-xl border border-gray-200 bg-white p-5 shadow-sm sm:p-7";
+
+  const checkboxGridClass =
+    "mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2";
+
+  const checkboxLabelClass =
+    "flex cursor-pointer items-start gap-2 rounded-lg border border-gray-200 p-3 text-sm text-gray-700 transition hover:border-blue-300 hover:bg-blue-50";
+
+  if (loading) {
+    return (
+      <main className="min-h-[60vh] bg-gray-50 px-4 py-16">
+        <div className="mx-auto max-w-3xl rounded-xl border border-gray-200 bg-white p-8 text-center">
+          <p className="text-gray-600">Loading opportunity...</p>
+        </div>
+      </main>
+    );
+  }
+
+  if (errorMessage && !formData.title) {
+    return (
+      <main className="min-h-[60vh] bg-gray-50 px-4 py-10">
+        <div className="mx-auto max-w-3xl">
+          <button
+            type="button"
+            onClick={() => router.push("/admin")}
+            className="mb-6 text-sm font-semibold text-blue-700 hover:underline"
+          >
+            ← Back to Dashboard
+          </button>
+
+          <div
+            role="alert"
+            className="rounded-xl border border-red-200 bg-red-50 p-5 text-red-800"
+          >
+            <h1 className="font-bold">Unable to load opportunity</h1>
+            <p className="mt-2 text-sm">{errorMessage}</p>
+          </div>
+        </div>
+      </main>
+    );
+  }
+
+  return (
+    <main className="min-h-screen bg-gray-50 pb-16">
+      <header className="border-b border-gray-200 bg-white">
+        <div className="mx-auto flex max-w-6xl flex-col justify-between gap-5 px-4 py-8 sm:flex-row sm:items-center sm:px-6 lg:px-8">
+          <div>
+            <p className="text-xs font-bold tracking-[0.18em] text-blue-700">
+              ADMINISTRATION
+            </p>
+            <h1 className="mt-2 text-2xl font-bold tracking-tight text-gray-900 sm:text-3xl">
+              Edit Opportunity
+            </h1>
+            <p className="mt-2 text-sm text-gray-600">
+              Update the details and application information for this opportunity.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => router.push("/admin")}
+            disabled={saving}
+            className="w-fit rounded-lg border border-gray-300 px-4 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            ← Back to Dashboard
+          </button>
+        </div>
+      </header>
+
+      <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
+        <form onSubmit={handleSubmit} className="space-y-6">
+          <section className={sectionClass}>
+            <div className="mb-6 border-b border-gray-100 pb-4">
+              <h2 className="text-lg font-bold text-gray-900">
+                Basic information
+              </h2>
+              <p className="mt-1 text-sm text-gray-600">
+                Update the title, organization, category, and eligibility details.
+              </p>
+            </div>
+
+            <div className="space-y-5">
+              <div>
+                <label htmlFor="title" className={labelClass}>
+                  Opportunity title *
+                </label>
+                <input
+                  id="title"
+                  name="title"
+                  type="text"
+                  value={formData.title}
+                  onChange={handleChange}
+                  placeholder="e.g. Chevening Scholarship 2027–2028"
+                  required
+                  className={inputClass}
+                />
+              </div>
+
+              <div>
+                <label htmlFor="organization" className={labelClass}>
+                  Organization *
+                </label>
+                <input
+                  id="organization"
+                  name="organization"
+                  type="text"
+                  value={formData.organization}
+                  onChange={handleChange}
+                  placeholder="e.g. UK Government"
+                  required
+                  className={inputClass}
+                />
+              </div>
+
+              <div className="grid gap-6 lg:grid-cols-2">
+                <div>
+                  <p className={labelClass}>Category *</p>
+                  <div className={checkboxGridClass}>
+                    {categories.map((category) => (
+                      <label key={category} className={checkboxLabelClass}>
+                        <input
+                          type="checkbox"
+                          checked={formData.category.includes(category)}
+                          onChange={() => handleCategoryChange(category)}
+                          className="mt-0.5 accent-blue-700"
+                        />
+                        <span>{category}</span>
+                      </label>
+                    ))}
+                  </div>
+                  <p className="mt-2 text-xs text-gray-500">
+                    Select all categories that apply.
+                  </p>
+                </div>
+
+                <div>
+                  <label htmlFor="country" className={labelClass}>
+                    Country / Location
+                  </label>
+                  <input
+                    id="country"
+                    name="country"
+                    type="text"
+                    value={formData.country}
+                    onChange={handleChange}
+                    placeholder="e.g. United Kingdom, Nigeria, International"
+                    className={inputClass}
+                  />
+                  <p className="mt-2 text-xs text-gray-500">
+                    Enter the country or location where the opportunity is available.
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid gap-6 lg:grid-cols-2">
+                <div>
+                  <p className={labelClass}>Fields of study *</p>
+                  <div className={checkboxGridClass}>
+                    {fieldOptions.map((field) => (
+                      <label key={field} className={checkboxLabelClass}>
+                        <input
+                          type="checkbox"
+                          checked={formData.field.includes(field)}
+                          onChange={() => handleFieldChange(field)}
+                          className="mt-0.5 accent-blue-700"
+                        />
+                        <span>{field}</span>
+                      </label>
+                    ))}
+                  </div>
+                  <p className="mt-2 text-xs text-gray-500">
+                    Choose “All Fields” for opportunities open to applicants from any academic field.
+                  </p>
+                </div>
+
+                <div>
+                  <p className={labelClass}>Study level *</p>
+                  <div className={checkboxGridClass}>
+                    {studyLevelOptions.map((level) => (
+                      <label key={level} className={checkboxLabelClass}>
+                        <input
+                          type="checkbox"
+                          checked={formData.study_level.includes(level)}
+                          onChange={() => handleStudyLevelChange(level)}
+                          className="mt-0.5 accent-blue-700"
+                        />
+                        <span>{level}</span>
+                      </label>
+                    ))}
+                  </div>
+                  <p className="mt-2 text-xs text-gray-500">
+                    Select every study level that applies.
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid gap-5 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="funding" className={labelClass}>
+                    Funding
+                  </label>
+                  <select
+                    id="funding"
+                    name="funding"
+                    value={formData.funding}
+                    onChange={handleChange}
+                    className={inputClass}
+                  >
+                    <option value="">Select funding type</option>
+                    {fundingOptions.map((funding) => (
+                      <option key={funding} value={funding}>
+                        {funding}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label htmlFor="deadline" className={labelClass}>
+                    Application deadline
+                  </label>
+                  <input
+                    id="deadline"
+                    name="deadline"
+                    type="date"
+                    value={formData.deadline}
+                    onChange={handleChange}
+                    className={inputClass}
+                  />
+                  <p className="mt-2 text-xs text-gray-500">
+                    Expired opportunities can remain accessible through their direct links.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section className={sectionClass}>
+            <div className="mb-6 border-b border-gray-100 pb-4">
+              <h2 className="text-lg font-bold text-gray-900">
+                Description
+              </h2>
+              <p className="mt-1 text-sm text-gray-600">
+                Provide the information applicants need to make an informed decision.
+              </p>
+            </div>
+
+            <div>
+              <label htmlFor="description" className={labelClass}>
+                Opportunity description *
+              </label>
+              <textarea
+                id="description"
+                name="description"
+                value={formData.description}
+                onChange={handleChange}
+                placeholder="Describe the opportunity, eligibility requirements, benefits, application process, and important dates..."
+                rows={10}
+                required
+                className={`${inputClass} min-h-56 resize-y`}
+              />
+              <p className="mt-2 text-xs text-gray-500">
+                Include eligibility, benefits, requirements, application instructions, and important dates.
+              </p>
+            </div>
+          </section>
+
+          <section className={sectionClass}>
+            <div className="mb-6 border-b border-gray-100 pb-4">
+              <h2 className="text-lg font-bold text-gray-900">
+                Application & image
+              </h2>
+              <p className="mt-1 text-sm text-gray-600">
+                Update the official application link or replace the current image.
+              </p>
+            </div>
+
+            <div className="space-y-6">
+              <div>
+                <label htmlFor="application_link" className={labelClass}>
+                  Application URL
+                </label>
+                <input
+                  id="application_link"
+                  name="application_link"
+                  type="url"
+                  value={formData.application_link}
+                  onChange={handleChange}
+                  placeholder="https://example.com/apply"
+                  className={inputClass}
+                />
+                <p className="mt-2 text-xs text-gray-500">
+                  Use the official application page whenever possible.
+                </p>
+              </div>
+
+              <div>
+                <label htmlFor="image_upload" className={labelClass}>
+                  Replace opportunity image
+                </label>
+                <input
+                  id="image_upload"
+                  name="image_upload"
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={handleImageChange}
+                  className="mt-2 block w-full rounded-lg border border-gray-300 bg-white p-3 text-sm text-gray-700 file:mr-4 file:rounded-md file:border-0 file:bg-blue-50 file:px-3 file:py-2 file:font-semibold file:text-blue-700 hover:file:bg-blue-100"
+                />
+                <p className="mt-2 text-xs text-gray-500">
+                  JPG, PNG, or WebP; maximum original size 10 MB. A new image is compressed to 100 KB or less before upload. Leave this field untouched to keep the current image.
+                </p>
+
+                {imagePreview && (
+                  <div className="mt-4 rounded-lg border border-gray-200 bg-gray-50 p-4">
+                    <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-gray-500">
+                      Image preview
+                    </p>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={imagePreview}
+                      alt="Opportunity preview"
+                      className="h-40 w-full max-w-xs rounded-lg border border-gray-200 bg-white object-cover"
+                    />
+
+                    {selectedImage && (
+                      <p className="mt-2 text-sm text-green-700">
+                        Optimized image ready:{" "}
+                        {(selectedImage.size / 1024).toFixed(1)} KB
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-blue-100 bg-blue-50 p-4">
+                <input
+                  type="checkbox"
+                  name="featured"
+                  checked={formData.featured}
+                  onChange={handleChange}
+                  className="mt-1 accent-blue-700"
+                />
+                <span>
+                  <span className="block text-sm font-semibold text-gray-900">
+                    Mark this opportunity as featured
+                  </span>
+                  <span className="mt-1 block text-xs text-gray-600">
+                    Enable this if the opportunity should receive featured placement on your website.
+                  </span>
+                </span>
+              </label>
+            </div>
+          </section>
+
+          {errorMessage && (
+            <div
+              role="alert"
+              className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800"
+            >
+              <p className="font-bold">Unable to update opportunity</p>
+              <p className="mt-1 break-words">{errorMessage}</p>
+            </div>
+          )}
+
+          <div className="flex flex-col-reverse justify-end gap-3 sm:flex-row">
+            <button
+              type="button"
+              onClick={() => router.push("/admin")}
+              disabled={saving}
+              className="rounded-lg border border-gray-300 bg-white px-5 py-3 text-sm font-semibold text-gray-700 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              Cancel
+            </button>
+
+            <button
+              type="submit"
+              disabled={saving}
+              className="rounded-lg bg-blue-700 px-6 py-3 text-sm font-semibold text-white shadow-sm hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {saving ? "Uploading & saving..." : "Save Changes"}
+            </button>
+          </div>
+        </form>
+      </div>
+    </main>
+  );
+}

@@ -1,0 +1,663 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { Suspense } from "react";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import { supabase } from "@/lib/supabase";
+import SubscribeForm from "@/app/components/SubscribeForm";
+
+type Opportunity = {
+  id: string | number;
+  title: string;
+  organization: string | null;
+  category: string[] | string | null;
+  country: string | null;
+  study_level: string[] | string | null;
+  field: string[] | string | null;
+  funding: string | null;
+  deadline: string | null;
+  application_link: string | null;
+  image_url: string | null;
+  description: string | null;
+  slug: string | null;
+  created_at: string | null;
+};
+
+type PageProps = {
+  params: Promise<{ id: string }>;
+};
+
+function formatList(value: string[] | string | null): string {
+  if (Array.isArray(value)) {
+    return value.length ? value.join(", ") : "Not specified";
+  }
+
+  return value?.trim() || "Not specified";
+}
+
+function formatDate(value: string | null): string {
+  if (!value) return "Not specified";
+
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) return value;
+
+  return new Intl.DateTimeFormat("en", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(date);
+}
+
+function normaliseValues(
+  value: string[] | string | null
+): string[] {
+  if (!value) return [];
+
+  const values = Array.isArray(value) ? value : [value];
+
+  return values
+    .flatMap((item) => item.split(","))
+    .map((item) => item.trim().toLowerCase())
+    .filter(Boolean);
+}
+
+function countMatches(first: string[], second: string[]): number {
+  const secondValues = new Set(second);
+
+  return new Set(
+    first.filter((value) => secondValues.has(value))
+  ).size;
+}
+
+function prepareDescription(description: string): string {
+  return description
+    .replace(/\\\*/g, "*")
+    .replace(
+      /\s{2,}\*\*([^*\n]+)\*\*\s{2,}/g,
+      "\n\n## $1\n\n"
+    )
+    .replace(/\s+-\s+(?=\S)/g, "\n- ")
+    .trim();
+}
+
+function getRelatedScore(
+  current: Opportunity,
+  candidate: Opportunity
+): number {
+  const categoryMatches = countMatches(
+    normaliseValues(current.category),
+    normaliseValues(candidate.category)
+  );
+
+  const fieldMatches = countMatches(
+    normaliseValues(current.field),
+    normaliseValues(candidate.field)
+  );
+
+  const studyLevelMatches = countMatches(
+    normaliseValues(current.study_level),
+    normaliseValues(candidate.study_level)
+  );
+
+  let score =
+    categoryMatches * 5 +
+    fieldMatches * 3 +
+    studyLevelMatches * 2;
+
+  if (
+    current.country &&
+    candidate.country &&
+    current.country.trim().toLowerCase() ===
+      candidate.country.trim().toLowerCase()
+  ) {
+    score += 1;
+  }
+
+  return score;
+}
+
+async function OpportunityDetailsContent({
+  params,
+}: PageProps) {
+  const { id } = await params;
+
+  const columns =
+    "id, title, organization, category, country, study_level, field, funding, deadline, application_link, image_url, description, slug, created_at";
+
+  const { data: bySlug, error: slugError } = await supabase
+    .from("Opportunities")
+    .select(columns)
+    .eq("slug", id)
+    .maybeSingle();
+
+  let opportunity: Opportunity | null =
+    (bySlug as Opportunity | null) ?? null;
+
+  if (!opportunity && /^\d+$/.test(id)) {
+    const { data: byId, error: idError } = await supabase
+      .from("Opportunities")
+      .select(columns)
+      .eq("id", Number(id))
+      .maybeSingle();
+
+    if (idError) {
+      console.error(
+        "Error loading opportunity by ID:",
+        idError.message
+      );
+    }
+
+    opportunity = (byId as Opportunity | null) ?? null;
+  }
+
+  if (slugError) {
+    console.error(
+      "Error loading opportunity by slug:",
+      slugError.message
+    );
+  }
+
+  if (!opportunity) {
+    notFound();
+  }
+
+  const { data: allOpportunities, error: relatedError } =
+    await supabase
+      .from("Opportunities")
+      .select(columns)
+      .order("created_at", { ascending: false })
+      .limit(500);
+
+  if (relatedError) {
+    console.error(
+      "Error loading related opportunities:",
+      relatedError.message
+    );
+  }
+
+  const relatedOpportunities: Opportunity[] = (
+    (allOpportunities ?? []) as Opportunity[]
+  )
+    .filter(
+      (item) => String(item.id) !== String(opportunity.id)
+    )
+    .map((item) => ({
+      opportunity: item,
+      score: getRelatedScore(opportunity, item),
+    }))
+    .filter((item) => item.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 4)
+    .map((item) => item.opportunity);
+
+  const categories = formatList(opportunity.category);
+  const studyLevels = formatList(opportunity.study_level);
+  const fields = formatList(opportunity.field);
+
+  return (
+    <main className="min-h-screen w-full min-w-0 overflow-x-clip bg-gray-50 text-gray-800">
+      {/* Header */}
+      <header className="w-full border-b border-gray-200 bg-white">
+        <div className="mx-auto flex w-full max-w-7xl min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-3 px-4 py-4 sm:px-6 sm:py-5 lg:px-8">
+          <Link
+            href="/"
+            className="min-w-0 break-words text-lg font-bold text-blue-800 sm:text-xl"
+          >
+            Opportunity Sphere
+          </Link>
+
+          <Link
+            href="/opportunities"
+            className="shrink-0 text-sm font-medium text-blue-700 hover:underline"
+          >
+            Browse opportunities
+          </Link>
+        </div>
+      </header>
+
+      <div className="mx-auto w-full max-w-7xl min-w-0 px-4 py-6 sm:px-6 sm:py-10 lg:px-8">
+        {/* Breadcrumb */}
+        <nav
+          aria-label="Breadcrumb"
+          className="mb-6 min-w-0 break-words text-sm leading-6 text-gray-500"
+        >
+          <Link href="/" className="hover:text-blue-700">
+            Home
+          </Link>
+          {" / "}
+          <Link
+            href="/opportunities"
+            className="hover:text-blue-700"
+          >
+            Opportunities
+          </Link>
+          {" / "}
+          <span className="break-words text-gray-700">
+            {opportunity.title}
+          </span>
+        </nav>
+
+        {/* Main opportunity and sidebar */}
+        <div className="grid w-full min-w-0 grid-cols-1 items-start gap-6 sm:gap-7 lg:grid-cols-12">
+          {/* Left column: opportunity content */}
+          <article className="w-full min-w-0 lg:col-span-8">
+            <div className="w-full min-w-0 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-7 lg:p-9">
+              <p className="mb-3 break-words text-sm font-semibold uppercase tracking-wide text-blue-700">
+                {categories}
+              </p>
+
+              <h1 className="mb-4 break-words text-2xl font-bold leading-tight text-gray-900 sm:text-3xl lg:text-4xl">
+                {opportunity.title}
+              </h1>
+
+              {opportunity.organization && (
+                <p className="mb-6 break-words text-base text-gray-600 sm:text-lg">
+                  Offered by {opportunity.organization}
+                </p>
+              )}
+
+              {/* Opportunity information */}
+              <div className="mb-8 grid min-w-0 grid-cols-1 gap-4 rounded-xl bg-gray-50 p-4 sm:grid-cols-2 sm:p-5">
+                <div className="min-w-0">
+                  <p className="text-sm text-gray-500">
+                    Location
+                  </p>
+                  <p className="mt-1 break-words font-semibold">
+                    {opportunity.country || "Not specified"}
+                  </p>
+                </div>
+
+                <div className="min-w-0">
+                  <p className="text-sm text-gray-500">
+                    Funding
+                  </p>
+                  <p className="mt-1 break-words font-semibold">
+                    {opportunity.funding || "Not specified"}
+                  </p>
+                </div>
+
+                <div className="min-w-0">
+                  <p className="text-sm text-gray-500">
+                    Study level
+                  </p>
+                  <p className="mt-1 break-words font-semibold">
+                    {studyLevels}
+                  </p>
+                </div>
+
+                <div className="min-w-0">
+                  <p className="text-sm text-gray-500">
+                    Field of study
+                  </p>
+                  <p className="mt-1 break-words font-semibold">
+                    {fields}
+                  </p>
+                </div>
+
+                <div className="min-w-0">
+                  <p className="text-sm text-gray-500">
+                    Application deadline
+                  </p>
+                  <p className="mt-1 break-words font-semibold">
+                    {formatDate(opportunity.deadline)}
+                  </p>
+                </div>
+              </div>
+
+              {/* Opportunity image */}
+              {opportunity.image_url && (
+                <div className="mb-8 w-full min-w-0">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={opportunity.image_url}
+                    alt={opportunity.title}
+                    className="block max-h-96 w-full rounded-xl object-cover"
+                  />
+                </div>
+              )}
+
+              {/* Full description */}
+              <section className="mb-10 min-w-0">
+                <h2 className="mb-5 break-words text-xl font-bold text-gray-900 sm:text-2xl">
+                  About this opportunity
+                </h2>
+
+                {opportunity.description ? (
+                  <div className="min-w-0 break-words text-justify text-base leading-7 text-gray-700 [overflow-wrap:anywhere] sm:text-[17px] sm:leading-8 lg:text-lg lg:leading-8 2xl:text-[19px] [&_a]:break-all [&_a]:font-medium [&_a]:text-blue-700 [&_a]:underline [&_h2]:mb-3 [&_h2]:mt-8 [&_h2]:break-words [&_h2]:text-left [&_h2]:text-xl [&_h2]:font-bold [&_h2]:text-gray-900 sm:[&_h2]:text-2xl [&_h3]:mb-2 [&_h3]:mt-6 [&_h3]:break-words [&_h3]:text-left [&_h3]:text-lg [&_h3]:font-bold [&_h3]:text-gray-900 sm:[&_h3]:text-xl [&_li]:mb-3 [&_li]:text-justify [&_ol]:mb-5 [&_ol]:list-decimal [&_ol]:pl-6 sm:[&_ol]:pl-7 [&_p]:mb-5 [&_p]:text-justify [&_strong]:font-bold [&_strong]:text-gray-900 [&_ul]:mb-5 [&_ul]:list-disc [&_ul]:pl-6 sm:[&_ul]:pl-7">
+                    <ReactMarkdown
+                      remarkPlugins={[remarkGfm]}
+                      components={{
+                        a: ({ href, children }) => {
+                          const safeHref =
+                            href &&
+                            /^(https?:\/\/|mailto:|\/|#)/i.test(
+                              href
+                            );
+
+                          if (!safeHref) {
+                            return <>{children}</>;
+                          }
+
+                          return (
+                            <a
+                              href={href}
+                              target={
+                                /^https?:\/\//i.test(href)
+                                  ? "_blank"
+                                  : undefined
+                              }
+                              rel={
+                                /^https?:\/\//i.test(href)
+                                  ? "noopener noreferrer"
+                                  : undefined
+                              }
+                            >
+                              {children}
+                            </a>
+                          );
+                        },
+                      }}
+                    >
+                      {prepareDescription(
+                        opportunity.description
+                      )}
+                    </ReactMarkdown>
+                  </div>
+                ) : (
+                  <p className="break-words text-justify text-base leading-7 text-gray-600 sm:text-[17px] lg:text-lg">
+                    Detailed information about this opportunity
+                    has not yet been provided. Visit the official
+                    application website for further information.
+                  </p>
+                )}
+              </section>
+
+              {/* Official application button */}
+              {opportunity.application_link &&
+                /^https?:\/\//i.test(
+                  opportunity.application_link.trim()
+                ) && (
+                  <div className="min-w-0">
+                    <a
+                      href={opportunity.application_link.trim()}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex max-w-full items-center justify-center rounded-lg bg-blue-700 px-5 py-3 text-center font-semibold text-white transition hover:bg-blue-800 sm:px-6"
+                    >
+                      Visit Official Application Website
+                    </a>
+
+                    <p className="mt-3 break-words text-justify text-sm leading-6 text-gray-500 sm:text-base sm:leading-7">
+                      Check the official website for the latest
+                      eligibility requirements, application
+                      instructions and deadlines.
+                    </p>
+                  </div>
+                )}
+            </div>
+          </article>
+
+          {/* Right column: subscription and helpful information */}
+          <aside className="w-full min-w-0 space-y-5 lg:col-span-4">
+            <div className="lg:sticky lg:top-6">
+              <div className="w-full min-w-0 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
+                <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-blue-700">
+                  Opportunity updates
+                </p>
+
+                <h2 className="break-words text-xl font-bold leading-snug text-gray-900">
+                  Never Miss an Opportunity
+                </h2>
+
+                <p className="mt-2 text-justify text-sm leading-6 text-gray-600">
+                  Get scholarships, jobs, fellowships and grants
+                  delivered to your inbox.
+                </p>
+
+                <div className="mt-4 min-w-0">
+                  <SubscribeForm variant="compact" />
+                </div>
+
+                <p className="mt-3 text-justify text-xs leading-5 text-gray-500">
+                  Subscribe for updates about new opportunities
+                  published on Opportunity Sphere.
+                </p>
+              </div>
+            </div>
+
+            {/* Helpful information */}
+            <div className="w-full min-w-0 rounded-2xl border border-gray-200 bg-white p-5">
+              <h2 className="break-words font-bold text-gray-900">
+                Before You Apply
+              </h2>
+
+              <ul className="mt-4 space-y-3 text-sm leading-6 text-gray-600">
+                <li className="flex min-w-0 items-start gap-2">
+                  <span className="shrink-0 font-bold text-green-700">
+                    ✓
+                  </span>
+                  <span className="min-w-0 break-words text-justify">
+                    Confirm that you meet the eligibility criteria.
+                  </span>
+                </li>
+
+                <li className="flex min-w-0 items-start gap-2">
+                  <span className="shrink-0 font-bold text-green-700">
+                    ✓
+                  </span>
+                  <span className="min-w-0 break-words text-justify">
+                    Prepare all required documents.
+                  </span>
+                </li>
+
+                <li className="flex min-w-0 items-start gap-2">
+                  <span className="shrink-0 font-bold text-green-700">
+                    ✓
+                  </span>
+                  <span className="min-w-0 break-words text-justify">
+                    Check the official application deadline.
+                  </span>
+                </li>
+
+                <li className="flex min-w-0 items-start gap-2">
+                  <span className="shrink-0 font-bold text-green-700">
+                    ✓
+                  </span>
+                  <span className="min-w-0 break-words text-justify">
+                    Submit your application through the official
+                    website.
+                  </span>
+                </li>
+              </ul>
+            </div>
+          </aside>
+        </div>
+
+        {/* Related opportunities */}
+        {relatedOpportunities.length > 0 && (
+          <section className="mt-10 w-full min-w-0 sm:mt-12">
+            <div className="mb-6">
+              <h2 className="break-words text-2xl font-bold text-gray-900">
+                Related Opportunities
+              </h2>
+
+              <p className="mt-2 break-words text-justify text-base leading-7 text-gray-600 sm:text-[17px] sm:leading-8 lg:text-lg">
+                Explore other scholarships, fellowships, grants,
+                research opportunities and more that may match
+                your interests.
+              </p>
+            </div>
+
+            <div className="grid w-full min-w-0 grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+              {relatedOpportunities.map((item) => (
+                <article
+                  key={String(item.id)}
+                  className="min-w-0 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm transition hover:-translate-y-1 hover:shadow-md"
+                >
+                  <Link
+                    href={`/opportunity/${encodeURIComponent(
+                      item.slug || String(item.id)
+                    )}`}
+                    className="block h-full min-w-0"
+                  >
+                    {item.image_url && (
+                      <div className="w-full min-w-0 bg-gray-100">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={item.image_url}
+                          alt={item.title}
+                          loading="lazy"
+                          className="block h-40 w-full object-cover"
+                        />
+                      </div>
+                    )}
+
+                    <div className="min-w-0 break-words p-4 sm:p-5">
+                      <p className="mb-2 break-words text-xs font-semibold uppercase tracking-wide text-blue-700">
+                        {formatList(item.category)}
+                      </p>
+
+                      <h3 className="break-words text-lg font-bold leading-snug text-gray-900">
+                        {item.title}
+                      </h3>
+
+                      {item.organization && (
+                        <p className="mt-2 break-words text-sm text-gray-600">
+                          {item.organization}
+                        </p>
+                      )}
+
+                      <div className="mt-4 space-y-2 break-words text-sm text-gray-600">
+                        {item.country && (
+                          <p>
+                            <span className="font-semibold">
+                              Location:
+                            </span>{" "}
+                            {item.country}
+                          </p>
+                        )}
+
+                        {item.funding && (
+                          <p>
+                            <span className="font-semibold">
+                              Funding:
+                            </span>{" "}
+                            {item.funding}
+                          </p>
+                        )}
+
+                        {item.deadline && (
+                          <p>
+                            <span className="font-semibold">
+                              Deadline:
+                            </span>{" "}
+                            {formatDate(item.deadline)}
+                          </p>
+                        )}
+                      </div>
+
+                      <span className="mt-5 inline-block font-semibold text-blue-700">
+                        View opportunity →
+                      </span>
+                    </div>
+                  </Link>
+                </article>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* Bottom subscription section */}
+        <section
+          aria-labelledby="bottom-subscribe-heading"
+          className="mt-10 w-full min-w-0 overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm sm:mt-12"
+        >
+          <div className="grid min-w-0 grid-cols-1 items-center gap-6 bg-gradient-to-r from-blue-50 to-white p-4 sm:p-7 lg:grid-cols-2 lg:gap-10 lg:p-9">
+            <div className="min-w-0">
+              <p className="mb-3 text-sm font-semibold uppercase tracking-wide text-blue-700">
+                Stay in the loop
+              </p>
+
+              <h2
+                id="bottom-subscribe-heading"
+                className="break-words text-2xl font-bold leading-tight text-gray-900 sm:text-3xl"
+              >
+                Your Next Opportunity Could Be One Email Away
+              </h2>
+
+              <p className="mt-4 break-words text-justify text-base leading-7 text-gray-600 sm:text-[17px] sm:leading-8 lg:text-lg">
+                Receive updates about scholarships, jobs, internships,
+                fellowships and grants so you can discover opportunities
+                worth exploring.
+              </p>
+            </div>
+
+            <div className="w-full min-w-0 rounded-xl border border-gray-100 bg-white p-4 sm:p-6">
+              <SubscribeForm />
+            </div>
+          </div>
+        </section>
+
+        {/* Back link */}
+        <div className="mt-8">
+          <Link
+            href="/opportunities"
+            className="inline-block max-w-full break-words font-medium text-blue-700 hover:underline"
+          >
+            ← Back to all opportunities
+          </Link>
+        </div>
+      </div>
+
+      {/* Footer */}
+      <footer className="w-full border-t border-gray-200 bg-white px-4 py-7 sm:px-6 lg:px-8">
+        <div className="mx-auto flex w-full max-w-7xl min-w-0 flex-col items-center justify-between gap-4 text-center text-sm text-gray-500 sm:flex-row sm:text-left">
+          <p>
+            © {new Date().getFullYear()} Opportunity Sphere.
+            All rights reserved.
+          </p>
+
+          <nav
+            aria-label="Footer navigation"
+            className="flex max-w-full flex-wrap justify-center gap-x-5 gap-y-2 sm:justify-end"
+          >
+            <Link href="/about" className="hover:text-blue-700">
+              About
+            </Link>
+
+            <Link href="/contact" className="hover:text-blue-700">
+              Contact
+            </Link>
+
+            <Link
+              href="/privacy-policy"
+              className="hover:text-blue-700"
+            >
+              Privacy Policy
+            </Link>
+          </nav>
+        </div>
+      </footer>
+    </main>
+  );
+}
+
+export default function OpportunityDetailsPage({
+  params,
+}: PageProps) {
+  return (
+    <Suspense
+      fallback={
+        <main className="min-h-screen w-full bg-gray-50 px-4 py-8 sm:px-6">
+          <p className="text-gray-600">
+            Loading opportunity details...
+          </p>
+        </main>
+      }
+    >
+      <OpportunityDetailsContent params={params} />
+    </Suspense>
+  );
+}
