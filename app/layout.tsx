@@ -36,6 +36,7 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body className="flex min-h-screen flex-col">
+        {/* Google AdSense */}
         <Script
           async
           src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-9164644428450345"
@@ -55,6 +56,7 @@ export default function RootLayout({
 
         <SiteFooter />
 
+        {/* Google Analytics */}
         <GoogleAnalytics gaId="G-FMEF97H7VQ" />
       </body>
     </html>
