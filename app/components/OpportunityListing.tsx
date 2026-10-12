@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
@@ -136,6 +137,7 @@ function formatDeadline(deadline?: string | null): string {
     return "Check official website";
   }
 
+  // Handle date-only strings without timezone shifts.
   const date = new Date(`${deadline}T00:00:00`);
 
   if (Number.isNaN(date.getTime())) {
@@ -146,6 +148,25 @@ function formatDeadline(deadline?: string | null): string {
     day: "numeric",
     month: "short",
     year: "numeric",
+  });
+}
+
+function formatDateAdded(createdAt?: string | null): string {
+  if (!createdAt) {
+    return "Date unavailable";
+  }
+
+  const date = new Date(createdAt);
+
+  if (Number.isNaN(date.getTime())) {
+    return "Date unavailable";
+  }
+
+  return date.toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "Africa/Lagos",
   });
 }
 
@@ -532,7 +553,6 @@ export default function OpportunityListing({
                     key={String(item.id)}
                     className="group flex h-full flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition hover:-translate-y-1 hover:border-emerald-300 hover:shadow-lg"
                   >
-                    {/* The whole card, including the image and details, is clickable. */}
                     <Link
                       href={opportunityUrl}
                       aria-label={`View details for ${item.title}`}
@@ -583,6 +603,16 @@ export default function OpportunityListing({
                         )}
 
                         <div className="mt-4 space-y-2 text-sm text-slate-600">
+                          <p className="flex items-start gap-2">
+                            <span aria-hidden="true">📅</span>
+                            <span>
+                              <span className="font-semibold text-slate-800">
+                                Date added:
+                              </span>{" "}
+                              {formatDateAdded(item.created_at)}
+                            </span>
+                          </p>
+
                           {item.country && (
                             <p>
                               <span className="font-semibold text-slate-800">
