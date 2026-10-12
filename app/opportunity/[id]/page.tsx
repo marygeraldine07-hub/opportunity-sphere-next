@@ -1,3 +1,5 @@
+
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -26,6 +28,18 @@ type Opportunity = {
 type PageProps = {
   params: Promise<{ id: string }>;
 };
+
+type OpportunityMetadataRecord = {
+  id: string | number;
+  title: string;
+  organization: string | null;
+  description: string | null;
+  image_url: string | null;
+  slug: string | null;
+};
+
+const SITE_URL = "https://www.opportunitysphere.com";
+const SITE_NAME = "Opportunity Sphere";
 
 function formatList(value: string[] | string | null): string {
   if (Array.isArray(value)) {
@@ -80,6 +94,172 @@ function prepareDescription(description: string): string {
     )
     .replace(/\s+-\s+(?=\S)/g, "\n- ")
     .trim();
+}
+
+function makeSocialDescription(
+  description: string | null,
+  title: string,
+  organization: string | null
+): string {
+  const fallback = organization
+    ? `${title}, offered by ${organization}. Explore the opportunity details, eligibility requirements and official application information on Opportunity Sphere.`
+    : `${title}. Explore the opportunity details, eligibility requirements and official application information on Opportunity Sphere.`;
+
+  const text = (description || fallback)
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/#{1,6}\s*/g, "")
+    .replace(/[*_`~>]/g, "")
+    .replace(/<[^>]*>/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  return text.length > 200
+    ? `${text.slice(0, 197).trimEnd()}...`
+    : text;
+}
+
+function getAbsoluteImageUrl(
+  imageUrl: string | null
+): string | undefined {
+  if (!imageUrl) return undefined;
+
+  try {
+    const url = new URL(imageUrl);
+
+    if (
+      url.protocol !== "https:" &&
+      url.protocol !== "http:"
+    ) {
+      return undefined;
+    }
+
+    return url.toString();
+  } catch {
+    return undefined;
+  }
+}
+
+async function getOpportunityBySlugOrId(
+  id: string
+): Promise<OpportunityMetadataRecord | null> {
+  const columns =
+    "id, title, organization, description, image_url, slug";
+
+  const { data: bySlug, error: slugError } = await supabase
+    .from("Opportunities")
+    .select(columns)
+    .eq("slug", id)
+    .maybeSingle();
+
+  if (slugError) {
+    console.error(
+      "Error loading opportunity metadata by slug:",
+      slugError.message
+    );
+  }
+
+  if (bySlug) {
+    return bySlug as OpportunityMetadataRecord;
+  }
+
+  if (!/^\d+$/.test(id)) {
+    return null;
+  }
+
+  const { data: byId, error: idError } = await supabase
+    .from("Opportunities")
+    .select(columns)
+    .eq("id", Number(id))
+    .maybeSingle();
+
+  if (idError) {
+    console.error(
+      "Error loading opportunity metadata by ID:",
+      idError.message
+    );
+  }
+
+  return (byId as OpportunityMetadataRecord | null) ?? null;
+}
+
+export async function generateMetadata({
+  params,
+}: PageProps): Promise<Metadata> {
+  const { id } = await params;
+  const opportunity = await getOpportunityBySlugOrId(id);
+
+  if (!opportunity) {
+    return {
+      title: `Opportunity Not Found | ${SITE_NAME}`,
+      robots: {
+        index: false,
+        follow: false,
+      },
+    };
+  }
+
+  const title = opportunity.title;
+  const description = makeSocialDescription(
+    opportunity.description,
+    title,
+    opportunity.organization
+  );
+
+  const slug = opportunity.slug || id;
+  const canonicalUrl = new URL(
+    `/opportunity/${encodeURIComponent(slug)}`,
+    SITE_URL
+  ).toString();
+
+  const imageUrl = getAbsoluteImageUrl(
+    opportunity.image_url
+  );
+
+  return {
+    title: `${title} | ${SITE_NAME}`,
+    description,
+
+    alternates: {
+      canonical: canonicalUrl,
+    },
+
+    openGraph: {
+      type: "article",
+      url: canonicalUrl,
+      siteName: SITE_NAME,
+      title,
+      description,
+      ...(imageUrl
+        ? {
+            images: [
+              {
+                url: imageUrl,
+                alt: title,
+              },
+            ],
+          }
+        : {}),
+    },
+
+    twitter: {
+      card: imageUrl
+        ? "summary_large_image"
+        : "summary",
+      title,
+      description,
+      ...(imageUrl
+        ? {
+            images: [
+              {
+                url: imageUrl,
+                alt: title,
+              },
+            ],
+          }
+        : {}),
+    },
+  };
 }
 
 function getRelatedScore(
@@ -198,7 +378,6 @@ async function OpportunityDetailsContent({
 
   return (
     <main className="min-h-screen w-full min-w-0 overflow-x-clip bg-gray-50 text-gray-800">
-      {/* Header */}
       <header className="w-full border-b border-gray-200 bg-white">
         <div className="mx-auto flex w-full max-w-7xl min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-3 px-4 py-4 sm:px-6 sm:py-5 lg:px-8">
           <Link
@@ -218,7 +397,6 @@ async function OpportunityDetailsContent({
       </header>
 
       <div className="mx-auto w-full max-w-7xl min-w-0 px-4 py-6 sm:px-6 sm:py-10 lg:px-8">
-        {/* Breadcrumb */}
         <nav
           aria-label="Breadcrumb"
           className="mb-6 min-w-0 break-words text-sm leading-6 text-gray-500"
@@ -239,9 +417,7 @@ async function OpportunityDetailsContent({
           </span>
         </nav>
 
-        {/* Main opportunity and sidebar */}
         <div className="grid w-full min-w-0 grid-cols-1 items-start gap-6 sm:gap-7 lg:grid-cols-12">
-          {/* Left column: opportunity content */}
           <article className="w-full min-w-0 lg:col-span-8">
             <div className="w-full min-w-0 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-7 lg:p-9">
               <p className="mb-3 break-words text-sm font-semibold uppercase tracking-wide text-blue-700">
@@ -258,7 +434,6 @@ async function OpportunityDetailsContent({
                 </p>
               )}
 
-              {/* Opportunity information */}
               <div className="mb-8 grid min-w-0 grid-cols-1 gap-4 rounded-xl bg-gray-50 p-4 sm:grid-cols-2 sm:p-5">
                 <div className="min-w-0">
                   <p className="text-sm text-gray-500">
@@ -306,7 +481,6 @@ async function OpportunityDetailsContent({
                 </div>
               </div>
 
-              {/* Opportunity image */}
               {opportunity.image_url && (
                 <div className="mb-8 w-full min-w-0">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -318,7 +492,6 @@ async function OpportunityDetailsContent({
                 </div>
               )}
 
-              {/* Full description */}
               <section className="mb-10 min-w-0">
                 <h2 className="mb-5 break-words text-xl font-bold text-gray-900 sm:text-2xl">
                   About this opportunity
@@ -374,7 +547,6 @@ async function OpportunityDetailsContent({
                 )}
               </section>
 
-              {/* Official application button */}
               {opportunity.application_link &&
                 /^https?:\/\//i.test(
                   opportunity.application_link.trim()
@@ -399,7 +571,6 @@ async function OpportunityDetailsContent({
             </div>
           </article>
 
-          {/* Right column: subscription and helpful information */}
           <aside className="w-full min-w-0 space-y-5 lg:col-span-4">
             <div className="lg:sticky lg:top-6">
               <div className="w-full min-w-0 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
@@ -427,7 +598,6 @@ async function OpportunityDetailsContent({
               </div>
             </div>
 
-            {/* Helpful information */}
             <div className="w-full min-w-0 rounded-2xl border border-gray-200 bg-white p-5">
               <h2 className="break-words font-bold text-gray-900">
                 Before You Apply
@@ -475,7 +645,6 @@ async function OpportunityDetailsContent({
           </aside>
         </div>
 
-        {/* Related opportunities */}
         {relatedOpportunities.length > 0 && (
           <section className="mt-10 w-full min-w-0 sm:mt-12">
             <div className="mb-6">
@@ -569,7 +738,6 @@ async function OpportunityDetailsContent({
           </section>
         )}
 
-        {/* Bottom subscription section */}
         <section
           aria-labelledby="bottom-subscribe-heading"
           className="mt-10 w-full min-w-0 overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm sm:mt-12"
@@ -600,7 +768,6 @@ async function OpportunityDetailsContent({
           </div>
         </section>
 
-        {/* Back link */}
         <div className="mt-8">
           <Link
             href="/opportunities"
@@ -611,7 +778,6 @@ async function OpportunityDetailsContent({
         </div>
       </div>
 
-      {/* Footer */}
       <footer className="w-full border-t border-gray-200 bg-white px-4 py-7 sm:px-6 lg:px-8">
         <div className="mx-auto flex w-full max-w-7xl min-w-0 flex-col items-center justify-between gap-4 text-center text-sm text-gray-500 sm:flex-row sm:text-left">
           <p>
@@ -644,7 +810,7 @@ async function OpportunityDetailsContent({
   );
 }
 
-export default function OpportunityDetailsPage({
+export default async function OpportunityDetailsPage({
   params,
 }: PageProps) {
   return (

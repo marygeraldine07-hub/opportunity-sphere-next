@@ -1,6 +1,6 @@
-
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import Script from "next/script";
 import { GoogleAnalytics } from "@next/third-parties/google";
 import SiteHeader from "./components/SiteHeader";
 import SiteFooter from "./components/SiteFooter";
@@ -36,6 +36,13 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body className="flex min-h-screen flex-col">
+        <Script
+          async
+          src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-9164644428450345"
+          crossOrigin="anonymous"
+          strategy="afterInteractive"
+        />
+
         <Suspense
           fallback={
             <div className="min-h-16" aria-hidden="true" />
@@ -47,9 +54,9 @@ export default function RootLayout({
         <div className="flex-1">{children}</div>
 
         <SiteFooter />
-      </body>
 
-      <GoogleAnalytics gaId="G-FMEF97H7VQ" />
+        <GoogleAnalytics gaId="G-FMEF97H7VQ" />
+      </body>
     </html>
   );
 }
