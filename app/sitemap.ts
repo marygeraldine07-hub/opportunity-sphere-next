@@ -34,23 +34,25 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
   const { data, error } = await supabase
     .from("Opportunities")
-    .select("id, created_at");
+    .select("slug, created_at")
+    .not("slug", "is", null)
+    .order("created_at", { ascending: false });
 
   if (error) {
-    console.error("Unable to fetch opportunities for sitemap:", error);
+    console.error("Sitemap: unable to fetch opportunities", error);
     return pages;
   }
 
-  const opportunityPages: MetadataRoute.Sitemap = (data ?? []).map(
-    (opportunity) => ({
-      url: `${baseUrl}/opportunity/${opportunity.id}`,
+  const opportunityPages: MetadataRoute.Sitemap = (data ?? [])
+    .filter((opportunity) => Boolean(opportunity.slug))
+    .map((opportunity) => ({
+      url: `${baseUrl}/opportunity/${opportunity.slug}`,
       lastModified: opportunity.created_at
         ? new Date(opportunity.created_at)
         : undefined,
       changeFrequency: "weekly",
       priority: 0.8,
-    })
-  );
+    }));
 
   return [...pages, ...opportunityPages];
 }
