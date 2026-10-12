@@ -1,6 +1,7 @@
 
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { GoogleAnalytics } from "@next/third-parties/google";
 import SiteHeader from "./components/SiteHeader";
 import SiteFooter from "./components/SiteFooter";
 import "./globals.css";
@@ -47,6 +48,8 @@ export default function RootLayout({
 
         <SiteFooter />
       </body>
+
+      <GoogleAnalytics gaId="G-FMEF97H7VQ" />
     </html>
   );
 }
