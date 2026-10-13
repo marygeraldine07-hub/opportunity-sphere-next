@@ -19,6 +19,13 @@ const categories = [
   "PhD & Research",
 ];
 
+const PAGE_SIZE = 25;
+
+// Only columns needed by the dashboard table.
+// Large fields such as description and application_link are not downloaded.
+const DASHBOARD_COLUMNS =
+  "id,title,organization,category,country,study_level,funding,deadline,image_url,featured,created_at,slug";
+
 type Opportunity = {
   id: string | number;
   title: string;
@@ -28,13 +35,10 @@ type Opportunity = {
   study_level?: string[] | string | null;
   funding?: string | null;
   deadline?: string | null;
-  description?: string | null;
-  application_link?: string | null;
   image_url?: string | null;
   featured?: boolean | null;
   created_at?: string | null;
   slug?: string | null;
-  [key: string]: unknown;
 };
 
 type Subscriber = {
@@ -64,22 +68,11 @@ function hasCategory(
   );
 }
 
-/**
- * Detects image URLs hosted outside Opportunity Sphere.
- *
- * Recognized internal images:
- * - Relative/local image paths
- * - opportunitysphere.com and its subdomains
- * - Supabase Storage URLs containing the opportunity-images bucket
- *
- * This checks the URL, not whether the remote image actually loads.
- */
 function isHotlinkedImage(imageUrl?: string | null): boolean {
   const value = imageUrl?.trim();
 
   if (!value) return false;
 
-  // Local or relative paths are not considered hotlinked.
   if (
     value.startsWith("/") ||
     value.startsWith("./") ||
@@ -99,7 +92,6 @@ function isHotlinkedImage(imageUrl?: string | null): boolean {
 
     const hostname = url.hostname.toLowerCase();
 
-    // Your own website and its subdomains.
     if (
       hostname === "opportunitysphere.com" ||
       hostname.endsWith(".opportunitysphere.com")
@@ -107,18 +99,13 @@ function isHotlinkedImage(imageUrl?: string | null): boolean {
       return false;
     }
 
-    // Images stored in the Opportunity Sphere Supabase bucket.
     const isSupabaseStorage =
       hostname.endsWith(".supabase.co") &&
       url.pathname.includes("/storage/v1/object/") &&
       url.pathname.includes("/opportunity-images/");
 
-    if (isSupabaseStorage) return false;
-
-    // Any other absolute HTTP(S) image URL is externally hosted.
-    return true;
+    return !isSupabaseStorage;
   } catch {
-    // Malformed or unrecognized URLs should be checked manually.
     return false;
   }
 }
@@ -157,8 +144,7 @@ function getDeadlineStatus(
 
   if (difference < 0) return "expired";
 
-  const daysRemaining =
-    difference / (1000 * 60 * 60 * 24);
+  const daysRemaining = difference / (1000 * 60 * 60 * 24);
 
   if (daysRemaining <= 7) return "urgent";
   if (daysRemaining <= 30) return "soon";
@@ -198,6 +184,7 @@ export default function AdminDashboard() {
   const [categoryFilter, setCategoryFilter] = useState("All");
   const [sendingUpdates, setSendingUpdates] = useState(false);
   const [hotlinkedOnly, setHotlinkedOnly] = useState(false);
+  const [currentPage, setCurrentPage] = useState(1);
 
   const [updatingFeaturedId, setUpdatingFeaturedId] = useState<
     string | number | null
@@ -212,26 +199,29 @@ export default function AdminDashboard() {
     setErrorMessage("");
 
     try {
+      // Read the existing session locally first.
+      // Supabase Row Level Security must still protect the database.
       const {
-        data: { user },
+        data: { session },
         error: authError,
-      } = await supabase.auth.getUser();
+      } = await supabase.auth.getSession();
 
       if (authError) throw authError;
 
-      if (!user) {
+      if (!session?.user) {
         router.replace("/admin/login");
         return;
       }
 
       const { data, error } = await supabase
         .from("Opportunities")
-        .select("*")
+        .select(DASHBOARD_COLUMNS)
         .order("created_at", { ascending: false });
 
       if (error) throw error;
 
       setOpportunities((data ?? []) as Opportunity[]);
+      setCurrentPage(1);
     } catch (error: unknown) {
       console.error("Error loading admin dashboard:", error);
       setErrorMessage(getErrorMessage(error));
@@ -269,7 +259,7 @@ export default function AdminDashboard() {
       const { data: settings, error: settingsError } =
         await supabase
           .from("NewsletterSettings")
-          .select("*")
+          .select("id,last_sent_at")
           .eq("id", 1)
           .maybeSingle();
 
@@ -278,9 +268,10 @@ export default function AdminDashboard() {
       const newsletterSettings =
         settings as NewsletterSettings | null;
 
-      const lastSentAt =
-        newsletterSettings?.last_sent_at ?? null;
+      const lastSentAt = newsletterSettings?.last_sent_at ?? null;
 
+      // Keep the full opportunity data here because the email function
+      // may need descriptions, application links and other content.
       let opportunityQuery = supabase
         .from("Opportunities")
         .select("*")
@@ -393,6 +384,8 @@ export default function AdminDashboard() {
       setOpportunities((current) =>
         current.filter((opportunity) => opportunity.id !== id)
       );
+
+      setCurrentPage((page) => Math.max(1, page));
     } catch (error: unknown) {
       console.error("Error deleting opportunity:", error);
       alert(getErrorMessage(error));
@@ -429,7 +422,6 @@ export default function AdminDashboard() {
     }
   };
 
-  // Count only externally hosted image URLs.
   const hotlinkedCount = useMemo(
     () =>
       opportunities.filter((opportunity) =>
@@ -438,7 +430,6 @@ export default function AdminDashboard() {
     [opportunities]
   );
 
-  // Search, category filter, and optional hotlinked-only filter.
   const filteredOpportunities = useMemo(() => {
     const search = searchTerm.trim().toLowerCase();
 
@@ -487,23 +478,39 @@ export default function AdminDashboard() {
   ]);
 
   const statistics = useMemo(() => {
-    const countCategory = (category: string) =>
-      opportunities.filter((opportunity) =>
-        hasCategory(opportunity, category)
-      ).length;
+    const counts = new Map<string, number>();
+
+    for (const opportunity of opportunities) {
+      for (const category of getCategories(opportunity)) {
+        const key = category.toLowerCase();
+        counts.set(key, (counts.get(key) ?? 0) + 1);
+      }
+    }
 
     return [
       { label: "Total Opportunities", value: opportunities.length },
-      { label: "Scholarships", value: countCategory("Scholarship") },
-      { label: "Jobs", value: countCategory("Job") },
-      { label: "Internships", value: countCategory("Internship") },
-      { label: "Grants", value: countCategory("Grant") },
-      { label: "Fellowships", value: countCategory("Fellowship") },
-      { label: "Competitions", value: countCategory("Competition") },
-      { label: "Courses", value: countCategory("Course & Training") },
-      { label: "Study Abroad", value: countCategory("Study Abroad") },
-      { label: "PhD & Research", value: countCategory("PhD & Research") },
-      { label: "Conferences", value: countCategory("Conference") },
+      { label: "Scholarships", value: counts.get("scholarship") ?? 0 },
+      { label: "Jobs", value: counts.get("job") ?? 0 },
+      { label: "Internships", value: counts.get("internship") ?? 0 },
+      { label: "Grants", value: counts.get("grant") ?? 0 },
+      { label: "Fellowships", value: counts.get("fellowship") ?? 0 },
+      { label: "Competitions", value: counts.get("competition") ?? 0 },
+      {
+        label: "Courses",
+        value: counts.get("course & training") ?? 0,
+      },
+      {
+        label: "Study Abroad",
+        value: counts.get("study abroad") ?? 0,
+      },
+      {
+        label: "PhD & Research",
+        value: counts.get("phd & research") ?? 0,
+      },
+      {
+        label: "Conferences",
+        value: counts.get("conference") ?? 0,
+      },
       {
         label: "Featured",
         value: opportunities.filter(
@@ -513,10 +520,44 @@ export default function AdminDashboard() {
     ];
   }, [opportunities]);
 
+  const totalPages = Math.max(
+    1,
+    Math.ceil(filteredOpportunities.length / PAGE_SIZE)
+  );
+
+  const safeCurrentPage = Math.min(currentPage, totalPages);
+
+  const paginatedOpportunities = useMemo(() => {
+    const start = (safeCurrentPage - 1) * PAGE_SIZE;
+    return filteredOpportunities.slice(start, start + PAGE_SIZE);
+  }, [filteredOpportunities, safeCurrentPage]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchTerm, categoryFilter, hotlinkedOnly]);
+
+  useEffect(() => {
+    if (currentPage > totalPages) {
+      setCurrentPage(totalPages);
+    }
+  }, [currentPage, totalPages]);
+
   const clearFilters = () => {
     setSearchTerm("");
     setCategoryFilter("All");
     setHotlinkedOnly(false);
+    setCurrentPage(1);
+  };
+
+  const showHotlinkedOnly = () => {
+    setHotlinkedOnly(true);
+    setSearchTerm("");
+    setCategoryFilter("All");
+    setCurrentPage(1);
+
+    document
+      .getElementById("opportunities-panel")
+      ?.scrollIntoView({ behavior: "smooth" });
   };
 
   return (
@@ -547,14 +588,7 @@ export default function AdminDashboard() {
 
             <button
               type="button"
-              onClick={() => {
-                setHotlinkedOnly(true);
-                setSearchTerm("");
-                setCategoryFilter("All");
-                document
-                  .getElementById("opportunities-panel")
-                  ?.scrollIntoView({ behavior: "smooth" });
-              }}
+              onClick={showHotlinkedOnly}
               className="rounded-lg border border-orange-200 bg-orange-50 px-4 py-2.5 text-sm font-semibold text-orange-800 hover:bg-orange-100"
             >
               Hotlinked Images ({loading ? "…" : hotlinkedCount})
@@ -613,14 +647,7 @@ export default function AdminDashboard() {
 
             <button
               type="button"
-              onClick={() => {
-                setHotlinkedOnly(true);
-                setSearchTerm("");
-                setCategoryFilter("All");
-                document
-                  .getElementById("opportunities-panel")
-                  ?.scrollIntoView({ behavior: "smooth" });
-              }}
+              onClick={showHotlinkedOnly}
               className="rounded-xl border border-orange-200 bg-orange-50 p-5 text-left shadow-sm transition hover:bg-orange-100"
             >
               <p className="text-sm font-semibold text-orange-800">
@@ -643,17 +670,16 @@ export default function AdminDashboard() {
           <div className="flex flex-col justify-between gap-4 border-b border-slate-200 p-5 sm:p-6 md:flex-row md:items-center">
             <div>
               <h2 className="text-xl font-bold">
-                {hotlinkedOnly
-                  ? "Hotlinked Images Only"
-                  : "Opportunities"}
+                {hotlinkedOnly ? "Hotlinked Images Only" : "Opportunities"}
               </h2>
 
               <p className="mt-1 text-sm text-slate-600">
-                Showing {filteredOpportunities.length} of{" "}
-                {opportunities.length} opportunities
-                {hotlinkedOnly
-                  ? " with externally hosted images."
-                  : "."}
+                Showing {filteredOpportunities.length === 0 ? 0 : (safeCurrentPage - 1) * PAGE_SIZE + 1}
+                {"–"}
+                {Math.min(safeCurrentPage * PAGE_SIZE, filteredOpportunities.length)}
+                {" of "}
+                {filteredOpportunities.length} matching opportunities
+                {" ("}{opportunities.length} total{")"}.
               </p>
             </div>
 
@@ -736,9 +762,7 @@ export default function AdminDashboard() {
 
           {!loading && errorMessage && (
             <div className="m-5 rounded-lg border border-red-200 bg-red-50 p-5 text-sm text-red-800">
-              <p className="font-semibold">
-                Could not load the dashboard.
-              </p>
+              <p className="font-semibold">Could not load the dashboard.</p>
               <p className="mt-1">{errorMessage}</p>
               <button
                 type="button"
@@ -750,27 +774,23 @@ export default function AdminDashboard() {
             </div>
           )}
 
-          {!loading &&
-            !errorMessage &&
-            opportunities.length === 0 && (
-              <div className="p-12 text-center">
-                <div className="mx-auto flex size-12 items-center justify-center rounded-full bg-blue-50 text-2xl font-bold text-blue-700">
-                  +
-                </div>
-                <h3 className="mt-4 font-bold">
-                  No opportunities yet
-                </h3>
-                <p className="mt-2 text-sm text-slate-600">
-                  Start by adding your first opportunity.
-                </p>
-                <Link
-                  href="/admin/add"
-                  className="mt-5 inline-flex rounded-lg bg-blue-700 px-5 py-3 text-sm font-bold text-white hover:bg-blue-800"
-                >
-                  Add Opportunity
-                </Link>
+          {!loading && !errorMessage && opportunities.length === 0 && (
+            <div className="p-12 text-center">
+              <div className="mx-auto flex size-12 items-center justify-center rounded-full bg-blue-50 text-2xl font-bold text-blue-700">
+                +
               </div>
-            )}
+              <h3 className="mt-4 font-bold">No opportunities yet</h3>
+              <p className="mt-2 text-sm text-slate-600">
+                Start by adding your first opportunity.
+              </p>
+              <Link
+                href="/admin/add"
+                className="mt-5 inline-flex rounded-lg bg-blue-700 px-5 py-3 text-sm font-bold text-white hover:bg-blue-800"
+              >
+                Add Opportunity
+              </Link>
+            </div>
+          )}
 
           {!loading &&
             !errorMessage &&
@@ -799,200 +819,195 @@ export default function AdminDashboard() {
 
           {!loading &&
             !errorMessage &&
-            filteredOpportunities.length > 0 && (
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[1050px] border-collapse text-left text-sm">
-                  <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-600">
-                    <tr>
-                      <th className="px-5 py-4 font-bold">
-                        Opportunity
-                      </th>
-                      <th className="px-5 py-4 font-bold">
-                        Category
-                      </th>
-                      <th className="px-5 py-4 font-bold">
-                        Image Status
-                      </th>
-                      <th className="px-5 py-4 font-bold">
-                        Deadline
-                      </th>
-                      <th className="px-5 py-4 font-bold">
-                        Featured
-                      </th>
-                      <th className="px-5 py-4 font-bold">
-                        Actions
-                      </th>
-                    </tr>
-                  </thead>
+            paginatedOpportunities.length > 0 && (
+              <>
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[1050px] border-collapse text-left text-sm">
+                    <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-600">
+                      <tr>
+                        <th className="px-5 py-4 font-bold">Opportunity</th>
+                        <th className="px-5 py-4 font-bold">Category</th>
+                        <th className="px-5 py-4 font-bold">Image Status</th>
+                        <th className="px-5 py-4 font-bold">Deadline</th>
+                        <th className="px-5 py-4 font-bold">Featured</th>
+                        <th className="px-5 py-4 font-bold">Actions</th>
+                      </tr>
+                    </thead>
 
-                  <tbody className="divide-y divide-slate-100">
-                    {filteredOpportunities.map((opportunity) => {
-                      const opportunityCategories =
-                        getCategories(opportunity);
+                    <tbody className="divide-y divide-slate-100">
+                      {paginatedOpportunities.map((opportunity) => {
+                        const opportunityCategories = getCategories(opportunity);
+                        const deadlineStatus = getDeadlineStatus(opportunity.deadline);
+                        const hotlinked = isHotlinkedImage(opportunity.image_url);
 
-                      const deadlineStatus =
-                        getDeadlineStatus(opportunity.deadline);
-
-                      const hotlinked = isHotlinkedImage(
-                        opportunity.image_url
-                      );
-
-                      return (
-                        <tr
-                          key={opportunity.id}
-                          className="align-top hover:bg-slate-50"
-                        >
-                          <td className="max-w-sm px-5 py-5">
-                            <p className="font-bold text-slate-900">
-                              {opportunity.title || "Untitled opportunity"}
-                            </p>
-
-                            {opportunity.organization && (
-                              <p className="mt-1 text-slate-600">
-                                {opportunity.organization}
+                        return (
+                          <tr
+                            key={opportunity.id}
+                            className="align-top hover:bg-slate-50"
+                          >
+                            <td className="max-w-sm px-5 py-5">
+                              <p className="font-bold text-slate-900">
+                                {opportunity.title || "Untitled opportunity"}
                               </p>
-                            )}
+                              {opportunity.organization && (
+                                <p className="mt-1 text-slate-600">
+                                  {opportunity.organization}
+                                </p>
+                              )}
+                              {opportunity.country && (
+                                <p className="mt-1 text-xs text-slate-500">
+                                  {opportunity.country}
+                                </p>
+                              )}
+                            </td>
 
-                            {opportunity.country && (
-                              <p className="mt-1 text-xs text-slate-500">
-                                {opportunity.country}
-                              </p>
-                            )}
-                          </td>
-
-                          <td className="px-5 py-5">
-                            <div className="flex max-w-xs flex-wrap gap-1.5">
-                              {opportunityCategories.map(
-                                (category, index) => (
+                            <td className="px-5 py-5">
+                              <div className="flex max-w-xs flex-wrap gap-1.5">
+                                {opportunityCategories.map((category, index) => (
                                   <span
                                     key={`${opportunity.id}-${category}-${index}`}
                                     className={`inline-flex rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700 ${getCategoryClass(category)}`}
                                   >
                                     {category}
                                   </span>
-                                )
-                              )}
-
-                              {opportunityCategories.length === 0 && (
-                                <span className="text-slate-400">
-                                  Uncategorised
-                                </span>
-                              )}
-                            </div>
-                          </td>
-
-                          <td className="px-5 py-5">
-                            {hotlinked ? (
-                              <div className="max-w-xs">
-                                <span className="inline-flex rounded-full bg-orange-100 px-2.5 py-1 text-xs font-bold text-orange-800">
-                                  Hotlinked
-                                </span>
-
-                                {opportunity.image_url && (
-                                  <a
-                                    href={opportunity.image_url}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="mt-2 block max-w-xs break-all text-xs text-blue-700 underline"
-                                  >
-                                    View current image
-                                  </a>
+                                ))}
+                                {opportunityCategories.length === 0 && (
+                                  <span className="text-slate-400">Uncategorised</span>
                                 )}
                               </div>
-                            ) : (
-                              <span className="inline-flex rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600">
-                                Not detected as hotlinked
-                              </span>
-                            )}
-                          </td>
+                            </td>
 
-                          <td className="px-5 py-5">
-                            <span
-                              className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${
-                                deadlineStatus === "expired"
-                                  ? "bg-red-100 text-red-700"
-                                  : deadlineStatus === "urgent"
-                                    ? "bg-orange-100 text-orange-800"
-                                    : deadlineStatus === "soon"
-                                      ? "bg-amber-100 text-amber-800"
-                                      : "bg-slate-100 text-slate-700"
-                              }`}
-                            >
-                              {formatDate(opportunity.deadline)}
-                            </span>
+                            <td className="px-5 py-5">
+                              {hotlinked ? (
+                                <div className="max-w-xs">
+                                  <span className="inline-flex rounded-full bg-orange-100 px-2.5 py-1 text-xs font-bold text-orange-800">
+                                    Hotlinked
+                                  </span>
+                                  {opportunity.image_url && (
+                                    <a
+                                      href={opportunity.image_url}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="mt-2 block max-w-xs break-all text-xs text-blue-700 underline"
+                                    >
+                                      View current image
+                                    </a>
+                                  )}
+                                </div>
+                              ) : (
+                                <span className="inline-flex rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600">
+                                  Not detected as hotlinked
+                                </span>
+                              )}
+                            </td>
 
-                            <p className="mt-1 text-xs text-slate-500">
-                              {deadlineStatus === "expired"
-                                ? "Expired"
-                                : deadlineStatus === "urgent"
-                                  ? "Due within 7 days"
-                                  : deadlineStatus === "soon"
-                                    ? "Due within 30 days"
-                                    : "Active"}
-                            </p>
-                          </td>
-
-                          <td className="px-5 py-5">
-                            <button
-                              type="button"
-                              disabled={
-                                updatingFeaturedId === opportunity.id
-                              }
-                              onClick={() =>
-                                void toggleFeatured(opportunity)
-                              }
-                              title={
-                                opportunity.featured
-                                  ? "Remove from featured"
-                                  : "Mark as featured"
-                              }
-                              className={`whitespace-nowrap rounded-lg px-3 py-2 text-xs font-bold disabled:opacity-50 ${
-                                opportunity.featured
-                                  ? "bg-amber-100 text-amber-800 hover:bg-amber-200"
-                                  : "border border-slate-300 text-slate-600 hover:bg-slate-100"
-                              }`}
-                            >
-                              {updatingFeaturedId === opportunity.id
-                                ? "Updating..."
-                                : opportunity.featured
-                                  ? "★ Featured"
-                                  : "☆ Feature"}
-                            </button>
-                          </td>
-
-                          <td className="px-5 py-5">
-                            <div className="flex items-center gap-2">
-                              <Link
-                                href={`/admin/edit/${opportunity.id}`}
-                                className={`rounded-lg border px-3 py-2 text-xs font-bold ${
-                                  hotlinked
-                                    ? "border-orange-300 bg-orange-50 text-orange-800 hover:bg-orange-100"
-                                    : "border-blue-200 text-blue-700 hover:bg-blue-50"
+                            <td className="px-5 py-5">
+                              <span
+                                className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${
+                                  deadlineStatus === "expired"
+                                    ? "bg-red-100 text-red-700"
+                                    : deadlineStatus === "urgent"
+                                      ? "bg-orange-100 text-orange-800"
+                                      : deadlineStatus === "soon"
+                                        ? "bg-amber-100 text-amber-800"
+                                        : "bg-slate-100 text-slate-700"
                                 }`}
                               >
-                                {hotlinked ? "Edit Image" : "Edit"}
-                              </Link>
+                                {formatDate(opportunity.deadline)}
+                              </span>
+                              <p className="mt-1 text-xs text-slate-500">
+                                {deadlineStatus === "expired"
+                                  ? "Expired"
+                                  : deadlineStatus === "urgent"
+                                    ? "Due within 7 days"
+                                    : deadlineStatus === "soon"
+                                      ? "Due within 30 days"
+                                      : "Active"}
+                              </p>
+                            </td>
 
+                            <td className="px-5 py-5">
                               <button
                                 type="button"
-                                disabled={deletingId === opportunity.id}
-                                onClick={() =>
-                                  void handleDelete(opportunity.id)
+                                disabled={updatingFeaturedId === opportunity.id}
+                                onClick={() => void toggleFeatured(opportunity)}
+                                title={
+                                  opportunity.featured
+                                    ? "Remove from featured"
+                                    : "Mark as featured"
                                 }
-                                className="rounded-lg border border-red-200 px-3 py-2 text-xs font-bold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                                className={`whitespace-nowrap rounded-lg px-3 py-2 text-xs font-bold disabled:opacity-50 ${
+                                  opportunity.featured
+                                    ? "bg-amber-100 text-amber-800 hover:bg-amber-200"
+                                    : "border border-slate-300 text-slate-600 hover:bg-slate-100"
+                                }`}
                               >
-                                {deletingId === opportunity.id
-                                  ? "Deleting..."
-                                  : "Delete"}
+                                {updatingFeaturedId === opportunity.id
+                                  ? "Updating..."
+                                  : opportunity.featured
+                                    ? "★ Featured"
+                                    : "☆ Feature"}
                               </button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+                            </td>
+
+                            <td className="px-5 py-5">
+                              <div className="flex items-center gap-2">
+                                <Link
+                                  href={`/admin/edit/${opportunity.id}`}
+                                  className={`rounded-lg border px-3 py-2 text-xs font-bold ${
+                                    hotlinked
+                                      ? "border-orange-300 bg-orange-50 text-orange-800 hover:bg-orange-100"
+                                      : "border-blue-200 text-blue-700 hover:bg-blue-50"
+                                  }`}
+                                >
+                                  {hotlinked ? "Edit Image" : "Edit"}
+                                </Link>
+                                <button
+                                  type="button"
+                                  disabled={deletingId === opportunity.id}
+                                  onClick={() => void handleDelete(opportunity.id)}
+                                  className="rounded-lg border border-red-200 px-3 py-2 text-xs font-bold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                                >
+                                  {deletingId === opportunity.id ? "Deleting..." : "Delete"}
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                {totalPages > 1 && (
+                  <nav
+                    aria-label="Opportunity pagination"
+                    className="flex flex-wrap items-center justify-center gap-2 border-t border-slate-200 px-4 py-5"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}
+                      disabled={safeCurrentPage === 1}
+                      className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      Previous
+                    </button>
+
+                    <span className="px-2 text-sm text-slate-600">
+                      Page {safeCurrentPage} of {totalPages}
+                    </span>
+
+                    <button
+                      type="button"
+                      onClick={() => setCurrentPage((page) => Math.min(totalPages, page + 1))}
+                      disabled={safeCurrentPage === totalPages}
+                      className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      Next
+                    </button>
+                  </nav>
+                )}
+              </>
             )}
         </section>
 
