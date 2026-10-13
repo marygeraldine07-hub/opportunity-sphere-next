@@ -88,21 +88,89 @@ const CATEGORIES = [
   },
 ];
 
+/**
+ * Converts normal arrays and JSON-encoded/nested arrays into
+ * a clean array of text values.
+ *
+ * Examples:
+ * ["Postdoctoral"]                         -> ["Postdoctoral"]
+ * ["Masters", "PhD"]                       -> ["Masters", "PhD"]
+ * ["[\"Postdoctoral\"]"]                   -> ["Postdoctoral"]
+ * ["[\"[\\\"Postdoctoral\\\"]\"]"]          -> ["Postdoctoral"]
+ */
+function normalizeArrayValue(value: unknown): string[] {
+  const result: string[] = [];
+
+  function flatten(item: unknown, depth = 0): void {
+    if (depth > 15 || item == null) {
+      return;
+    }
+
+    if (Array.isArray(item)) {
+      item.forEach((entry) => flatten(entry, depth + 1));
+      return;
+    }
+
+    if (typeof item !== "string") {
+      return;
+    }
+
+    const text = item.trim();
+
+    if (!text) {
+      return;
+    }
+
+    // Decode JSON-encoded strings and arrays when present.
+    try {
+      const parsed: unknown = JSON.parse(text);
+
+      if (Array.isArray(parsed)) {
+        flatten(parsed, depth + 1);
+        return;
+      }
+
+      if (typeof parsed === "string" && parsed !== text) {
+        flatten(parsed, depth + 1);
+        return;
+      }
+    } catch {
+      // This is ordinary text, not JSON. Keep it as it is.
+    }
+
+    result.push(text);
+  }
+
+  flatten(value);
+
+  // Remove duplicate values without changing their order.
+  return Array.from(new Set(result));
+}
+
 function normalise(value: unknown): string[] {
-  if (Array.isArray(value)) {
-    return value.flatMap((item) => normalise(item));
-  }
+  return normalizeArrayValue(value).flatMap((item) =>
+    item
+      .split(",")
+      .map((part) =>
+        part.trim().toLowerCase().replace(/\s+/g, " ")
+      )
+      .filter(Boolean)
+  );
+}
 
-  if (typeof value !== "string") {
-    return [];
-  }
-
-  return value
-    .split(",")
-    .map((item) =>
-      item.trim().toLowerCase().replace(/\s+/g, " ")
-    )
-    .filter(Boolean);
+/**
+ * Normalises a search phrase so differences in capitalisation,
+ * punctuation, spacing and "&"/"and" do not prevent matches.
+ */
+function normalizeSearchText(value: unknown): string {
+  return String(value ?? "")
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/&/g, " and ")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()
+    .replace(/\s+/g, " ");
 }
 
 function categoryMatches(
@@ -128,14 +196,14 @@ function categoryMatches(
   );
 }
 
+/**
+ * Use this function whenever displaying category, field,
+ * study_level, or any other value that might contain nested JSON.
+ */
 function displayValue(
   value?: string | string[] | null
 ): string {
-  if (Array.isArray(value)) {
-    return value.join(", ");
-  }
-
-  return value?.trim() || "";
+  return normalizeArrayValue(value).join(", ");
 }
 
 function formatDeadline(deadline?: string | null): string {
@@ -143,7 +211,29 @@ function formatDeadline(deadline?: string | null): string {
     return "Check official website";
   }
 
-  const date = new Date(`${deadline}T00:00:00`);
+  const match = deadline.match(/^(\d{4})-(\d{2})-(\d{2})/);
+
+  if (match) {
+    const [, year, month, day] = match;
+
+    const date = new Date(
+      Number(year),
+      Number(month) - 1,
+      Number(day)
+    );
+
+    if (Number.isNaN(date.getTime())) {
+      return deadline;
+    }
+
+    return date.toLocaleDateString("en-GB", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+    });
+  }
+
+  const date = new Date(deadline);
 
   if (Number.isNaN(date.getTime())) {
     return deadline;
@@ -153,6 +243,7 @@ function formatDeadline(deadline?: string | null): string {
     day: "numeric",
     month: "short",
     year: "numeric",
+    timeZone: "Africa/Lagos",
   });
 }
 
@@ -190,9 +281,15 @@ function getDeadlineTimestamp(
     return null;
   }
 
-  const timestamp = new Date(
-    `${deadline}T00:00:00`
-  ).getTime();
+  const match = deadline.match(/^(\d{4})-(\d{2})-(\d{2})/);
+
+  const timestamp = match
+    ? new Date(
+        Number(match[1]),
+        Number(match[2]) - 1,
+        Number(match[3])
+      ).getTime()
+    : new Date(deadline).getTime();
 
   return Number.isFinite(timestamp) ? timestamp : null;
 }
@@ -209,6 +306,58 @@ function getCreatedTimestamp(
   return Number.isFinite(timestamp) ? timestamp : 0;
 }
 
+/**
+ * Uses the Nigerian calendar date to prevent timezone shifts.
+ * The deadline remains valid throughout its listed date.
+ */
+function getTodayInNigeria(): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Africa/Lagos",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+
+  const year =
+    parts.find((part) => part.type === "year")?.value ?? "";
+  const month =
+    parts.find((part) => part.type === "month")?.value ?? "";
+  const day =
+    parts.find((part) => part.type === "day")?.value ?? "";
+
+  return `${year}-${month}-${day}`;
+}
+
+function isOpportunityExpired(
+  deadline?: string | null
+): boolean {
+  if (!deadline) {
+    return false;
+  }
+
+  const match = deadline.match(/^(\d{4})-(\d{2})-(\d{2})/);
+
+  if (match) {
+    const deadlineDate = `${match[1]}-${match[2]}-${match[3]}`;
+    return deadlineDate < getTodayInNigeria();
+  }
+
+  const parsed = new Date(deadline);
+
+  if (Number.isNaN(parsed.getTime())) {
+    return false;
+  }
+
+  const deadlineDate = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Africa/Lagos",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(parsed);
+
+  return deadlineDate < getTodayInNigeria();
+}
+
 type Props = {
   category?: string;
 };
@@ -216,10 +365,7 @@ type Props = {
 export default function OpportunityListing({
   category = "all",
 }: Props) {
-  const [opportunities, setOpportunities] = useState<
-    Opportunity[]
-  >([]);
-
+  const [opportunities, setOpportunities] = useState<Opportunity[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
@@ -227,6 +373,23 @@ export default function OpportunityListing({
   const [funding, setFunding] = useState("all");
   const [sortBy, setSortBy] = useState<SortOption>("newest");
   const [page, setPage] = useState(1);
+
+  /**
+   * Read the search query passed from the homepage.
+   *
+   * For example:
+   * /opportunities?search=fully%20funded%20PhD
+   *
+   * The input will automatically display "fully funded PhD".
+   */
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const query = params.get("search");
+
+    if (query) {
+      setSearch(query);
+    }
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -262,32 +425,12 @@ export default function OpportunityListing({
         return;
       }
 
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
-
-      const active = ((data ?? []) as Opportunity[]).filter(
-        (item) => {
-          if (!item.deadline) {
-            return true;
-          }
-
-          const deadline = new Date(
-            `${item.deadline}T00:00:00`
-          );
-
-          if (Number.isNaN(deadline.getTime())) {
-            return true;
-          }
-
-          return deadline >= today;
-        }
-      );
-
-      setOpportunities(active);
+      // Keep expired records so they can still be found by search.
+      setOpportunities((data ?? []) as Opportunity[]);
       setLoading(false);
     }
 
-    loadOpportunities();
+    void loadOpportunities();
 
     return () => {
       cancelled = true;
@@ -307,30 +450,47 @@ export default function OpportunityListing({
   }, [opportunities]);
 
   const filtered = useMemo(() => {
-    const term = search.trim().toLowerCase();
+    const term = normalizeSearchText(search);
+    const searchTerms = term ? term.split(" ") : [];
+    const searching = searchTerms.length > 0;
 
     return opportunities.filter((item) => {
+      const expired = isOpportunityExpired(item.deadline);
+
+      // Hide expired opportunities during normal browsing.
+      // Allow them to appear when a search is active.
+      if (expired && !searching) {
+        return false;
+      }
+
       const matchesSelectedCategory = categoryMatches(
         item,
         category
       );
 
-      const searchable = [
-        item.title,
-        item.organization,
-        item.country,
-        displayValue(item.category),
-        displayValue(item.field),
-        displayValue(item.study_level),
-        item.funding,
-        item.description,
-      ]
-        .filter(Boolean)
-        .join(" ")
-        .toLowerCase();
+      const searchable = normalizeSearchText(
+        [
+          item.title,
+          item.organization,
+          item.country,
+          displayValue(item.category),
+          displayValue(item.field),
+          displayValue(item.study_level),
+          item.funding,
+          item.description,
+          item.deadline,
+        ]
+          .filter(Boolean)
+          .join(" ")
+      );
 
+      // All words must match, but they may appear in
+      // different parts of the listing.
       const matchesSearch =
-        !term || searchable.includes(term);
+        !searching ||
+        searchTerms.every((word) =>
+          searchable.includes(word)
+        );
 
       const matchesCountry =
         country === "all" ||
@@ -368,8 +528,6 @@ export default function OpportunityListing({
         const aDeadline = getDeadlineTimestamp(a.deadline);
         const bDeadline = getDeadlineTimestamp(b.deadline);
 
-        // Items with valid deadlines come before items
-        // without deadlines.
         if (aDeadline === null && bDeadline !== null) {
           return 1;
         }
@@ -399,7 +557,6 @@ export default function OpportunityListing({
         return bDeadline! - aDeadline!;
       }
 
-      // Default: newest first.
       return (
         getCreatedTimestamp(b.created_at) -
         getCreatedTimestamp(a.created_at)
@@ -433,6 +590,8 @@ export default function OpportunityListing({
     category === "all"
       ? "Explore All Opportunities"
       : selectedCategory?.label ?? "Explore Opportunities";
+
+  const isSearching = normalizeSearchText(search).length > 0;
 
   return (
     <main className="min-h-screen bg-slate-50 text-slate-900">
@@ -492,12 +651,17 @@ export default function OpportunityListing({
               id="opportunity-search"
               type="search"
               value={search}
-              onChange={(event) =>
-                setSearch(event.target.value)
-              }
+              onChange={(event) => setSearch(event.target.value)}
               placeholder="Try a subject, organisation or keyword"
               className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 outline-none focus:border-emerald-700 focus:ring-2 focus:ring-emerald-100"
             />
+
+            {isSearching && (
+              <p className="mt-2 text-xs text-slate-500">
+                Search includes expired opportunities. Check
+                the status before applying.
+              </p>
+            )}
           </div>
 
           <div>
@@ -511,9 +675,7 @@ export default function OpportunityListing({
             <select
               id="country-filter"
               value={country}
-              onChange={(event) =>
-                setCountry(event.target.value)
-              }
+              onChange={(event) => setCountry(event.target.value)}
               className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3"
             >
               <option value="all">All countries</option>
@@ -537,9 +699,7 @@ export default function OpportunityListing({
             <select
               id="funding-filter"
               value={funding}
-              onChange={(event) =>
-                setFunding(event.target.value)
-              }
+              onChange={(event) => setFunding(event.target.value)}
               className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3"
             >
               <option value="all">All funding types</option>
@@ -553,7 +713,6 @@ export default function OpportunityListing({
           </div>
         </div>
 
-        {/* Sorting is available only on OpportunityListing pages. */}
         <div className="mt-5 max-w-sm">
           <label
             htmlFor="opportunity-sort"
@@ -669,6 +828,9 @@ export default function OpportunityListing({
             <div className="mt-6 grid items-stretch gap-5 sm:grid-cols-2 lg:grid-cols-3">
               {visible.map((item) => {
                 const opportunityUrl = getOpportunityUrl(item);
+                const expired = isOpportunityExpired(item.deadline);
+                const studyLevel = displayValue(item.study_level);
+                const categoryValue = displayValue(item.category);
 
                 return (
                   <article
@@ -681,29 +843,42 @@ export default function OpportunityListing({
                       className="flex h-full flex-1 flex-col rounded-2xl outline-none focus-visible:ring-4 focus-visible:ring-inset focus-visible:ring-emerald-500"
                     >
                       {item.image_url ? (
-                        <div className="h-44 overflow-hidden bg-slate-100">
+                        <div className="relative h-44 overflow-hidden bg-slate-100">
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img
                             src={item.image_url}
                             alt=""
                             loading="lazy"
-                            className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                            className={`h-full w-full object-cover transition duration-300 group-hover:scale-105 ${
+                              expired ? "opacity-75" : ""
+                            }`}
                           />
+
+                          {expired && (
+                            <span className="absolute left-3 top-3 rounded-full bg-red-700 px-3 py-1.5 text-xs font-bold text-white shadow">
+                              Application Closed
+                            </span>
+                          )}
                         </div>
                       ) : (
-                        <div className="flex h-28 items-end bg-gradient-to-br from-emerald-100 to-teal-50 p-5">
+                        <div className="relative flex h-28 items-end bg-gradient-to-br from-emerald-100 to-teal-50 p-5">
                           <span className="text-sm font-bold uppercase tracking-wide text-emerald-900">
-                            {displayValue(item.category) ||
-                              "Opportunity"}
+                            {categoryValue || "Opportunity"}
                           </span>
+
+                          {expired && (
+                            <span className="absolute right-3 top-3 rounded-full bg-red-700 px-3 py-1.5 text-xs font-bold text-white">
+                              Application Closed
+                            </span>
+                          )}
                         </div>
                       )}
 
                       <div className="flex flex-1 flex-col p-5">
                         <div className="flex flex-wrap gap-2">
-                          {item.category && (
+                          {categoryValue && (
                             <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-800">
-                              {displayValue(item.category)}
+                              {categoryValue}
                             </span>
                           )}
 
@@ -753,12 +928,12 @@ export default function OpportunityListing({
                             </p>
                           )}
 
-                          {item.study_level && (
+                          {studyLevel && (
                             <p>
                               <span className="font-semibold text-slate-800">
                                 Study level:
                               </span>{" "}
-                              {displayValue(item.study_level)}
+                              {studyLevel}
                             </p>
                           )}
 
@@ -768,6 +943,12 @@ export default function OpportunityListing({
                             </span>{" "}
                             {formatDeadline(item.deadline)}
                           </p>
+
+                          {expired && (
+                            <p className="font-bold text-red-700">
+                              Application Closed
+                            </p>
+                          )}
                         </div>
 
                         <div className="mt-auto pt-6">
@@ -788,9 +969,7 @@ export default function OpportunityListing({
             >
               <button
                 onClick={() => {
-                  setPage((current) =>
-                    Math.max(1, current - 1)
-                  );
+                  setPage((current) => Math.max(1, current - 1));
                   window.scrollTo({
                     top: 0,
                     behavior: "smooth",

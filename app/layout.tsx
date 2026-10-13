@@ -1,6 +1,6 @@
+
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import Script from "next/script";
 import { GoogleAnalytics } from "@next/third-parties/google";
 import SiteHeader from "./components/SiteHeader";
 import SiteFooter from "./components/SiteFooter";
@@ -35,19 +35,18 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body className="flex min-h-screen flex-col">
+      <head>
         {/* Google AdSense */}
-        <Script
+        <script
           async
           src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-9164644428450345"
           crossOrigin="anonymous"
-          strategy="afterInteractive"
         />
+      </head>
 
+      <body className="flex min-h-screen flex-col">
         <Suspense
-          fallback={
-            <div className="min-h-16" aria-hidden="true" />
-          }
+          fallback={<div className="min-h-16" aria-hidden="true" />}
         >
           <SiteHeader />
         </Suspense>

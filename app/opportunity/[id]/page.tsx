@@ -7,6 +7,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { supabase } from "@/lib/supabase";
 import SubscribeForm from "@/app/components/SubscribeForm";
+import { getOpportunityPath } from "@/lib/opportunity-path";
 
 type Opportunity = {
   id: string | number;
@@ -36,21 +37,74 @@ type OpportunityMetadataRecord = {
   description: string | null;
   image_url: string | null;
   slug: string | null;
+  category: string[] | string | null;
 };
 
 const SITE_URL = "https://www.opportunitysphere.com";
 const SITE_NAME = "Opportunity Sphere";
 
-function formatList(value: string[] | string | null): string {
-  if (Array.isArray(value)) {
-    return value.length ? value.join(", ") : "Not specified";
+function normalizeArrayValue(value: unknown): string[] {
+  const result: string[] = [];
+
+  function flatten(item: unknown, depth = 0): void {
+    if (item == null || depth > 15) return;
+
+    if (Array.isArray(item)) {
+      item.forEach((entry) => flatten(entry, depth + 1));
+      return;
+    }
+
+    if (typeof item !== "string") return;
+
+    const text = item.trim();
+    if (!text) return;
+
+    try {
+      const parsed: unknown = JSON.parse(text);
+
+      if (Array.isArray(parsed)) {
+        flatten(parsed, depth + 1);
+        return;
+      }
+
+      if (typeof parsed === "string" && parsed !== text) {
+        flatten(parsed, depth + 1);
+        return;
+      }
+    } catch {
+      // The value is ordinary text rather than JSON.
+    }
+
+    result.push(text);
   }
 
-  return value?.trim() || "Not specified";
+  flatten(value);
+
+  return Array.from(new Set(result));
+}
+
+function formatList(value: string[] | string | null): string {
+  const values = normalizeArrayValue(value);
+  return values.length ? values.join(", ") : "Not specified";
 }
 
 function formatDate(value: string | null): string {
   if (!value) return "Not specified";
+
+  const dateOnly = value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+
+  if (dateOnly) {
+    const [, year, month, day] = dateOnly;
+    const date = new Date(Number(year), Number(month) - 1, Number(day));
+
+    if (Number.isNaN(date.getTime())) return value;
+
+    return new Intl.DateTimeFormat("en", {
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+    }).format(date);
+  }
 
   const date = new Date(value);
 
@@ -64,14 +118,59 @@ function formatDate(value: string | null): string {
   }).format(date);
 }
 
-function normaliseValues(
-  value: string[] | string | null
-): string[] {
-  if (!value) return [];
+function getTodayInNigeria(): string {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Africa/Lagos",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
 
-  const values = Array.isArray(value) ? value : [value];
+  const year = parts.find((part) => part.type === "year")?.value;
+  const month = parts.find((part) => part.type === "month")?.value;
+  const day = parts.find((part) => part.type === "day")?.value;
 
-  return values
+  return `${year}-${month}-${day}`;
+}
+
+function isOpportunityExpired(deadline: string | null): boolean {
+  if (!deadline?.trim()) return false;
+
+  const value = deadline.trim();
+  let deadlineKey: string;
+
+  if (/^\d{4}-\d{2}-\d{2}(?:$|T)/.test(value)) {
+    deadlineKey = value.slice(0, 10);
+  } else {
+    const date = new Date(value);
+
+    if (Number.isNaN(date.getTime())) return false;
+
+    deadlineKey = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "UTC",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(date);
+  }
+
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(deadlineKey)) return false;
+
+  const parsed = new Date(`${deadlineKey}T00:00:00.000Z`);
+
+  if (
+    Number.isNaN(parsed.getTime()) ||
+    parsed.toISOString().slice(0, 10) !== deadlineKey
+  ) {
+    return false;
+  }
+
+  // The deadline remains valid throughout its stated calendar day.
+  return deadlineKey < getTodayInNigeria();
+}
+
+function normaliseValues(value: string[] | string | null): string[] {
+  return normalizeArrayValue(value)
     .flatMap((item) => item.split(","))
     .map((item) => item.trim().toLowerCase())
     .filter(Boolean);
@@ -80,18 +179,13 @@ function normaliseValues(
 function countMatches(first: string[], second: string[]): number {
   const secondValues = new Set(second);
 
-  return new Set(
-    first.filter((value) => secondValues.has(value))
-  ).size;
+  return new Set(first.filter((value) => secondValues.has(value))).size;
 }
 
 function prepareDescription(description: string): string {
   return description
     .replace(/\\\*/g, "*")
-    .replace(
-      /\s{2,}\*\*([^*\n]+)\*\*\s{2,}/g,
-      "\n\n## $1\n\n"
-    )
+    .replace(/\s{2,}\*\*([^*\n]+)\*\*\s{2,}/g, "\n\n## $1\n\n")
     .replace(/\s+-\s+(?=\S)/g, "\n- ")
     .trim();
 }
@@ -119,18 +213,13 @@ function makeSocialDescription(
     : text;
 }
 
-function getAbsoluteImageUrl(
-  imageUrl: string | null
-): string | undefined {
+function getAbsoluteImageUrl(imageUrl: string | null): string | undefined {
   if (!imageUrl) return undefined;
 
   try {
     const url = new URL(imageUrl);
 
-    if (
-      url.protocol !== "https:" &&
-      url.protocol !== "http:"
-    ) {
+    if (url.protocol !== "https:" && url.protocol !== "http:") {
       return undefined;
     }
 
@@ -144,7 +233,7 @@ async function getOpportunityBySlugOrId(
   id: string
 ): Promise<OpportunityMetadataRecord | null> {
   const columns =
-    "id, title, organization, description, image_url, slug";
+    "id, title, organization, description, image_url, slug, category";
 
   const { data: bySlug, error: slugError } = await supabase
     .from("Opportunities")
@@ -159,13 +248,9 @@ async function getOpportunityBySlugOrId(
     );
   }
 
-  if (bySlug) {
-    return bySlug as OpportunityMetadataRecord;
-  }
+  if (bySlug) return bySlug as OpportunityMetadataRecord;
 
-  if (!/^\d+$/.test(id)) {
-    return null;
-  }
+  if (!/^\d+$/.test(id)) return null;
 
   const { data: byId, error: idError } = await supabase
     .from("Opportunities")
@@ -206,24 +291,19 @@ export async function generateMetadata({
     opportunity.organization
   );
 
-  const slug = opportunity.slug || id;
   const canonicalUrl = new URL(
-    `/opportunity/${encodeURIComponent(slug)}`,
+    getOpportunityPath(opportunity),
     SITE_URL
   ).toString();
 
-  const imageUrl = getAbsoluteImageUrl(
-    opportunity.image_url
-  );
+  const imageUrl = getAbsoluteImageUrl(opportunity.image_url);
 
   return {
     title: `${title} | ${SITE_NAME}`,
     description,
-
     alternates: {
       canonical: canonicalUrl,
     },
-
     openGraph: {
       type: "article",
       url: canonicalUrl,
@@ -241,11 +321,8 @@ export async function generateMetadata({
           }
         : {}),
     },
-
     twitter: {
-      card: imageUrl
-        ? "summary_large_image"
-        : "summary",
+      card: imageUrl ? "summary_large_image" : "summary",
       title,
       description,
       ...(imageUrl
@@ -298,9 +375,7 @@ function getRelatedScore(
   return score;
 }
 
-async function OpportunityDetailsContent({
-  params,
-}: PageProps) {
+async function OpportunityDetailsContent({ params }: PageProps) {
   const { id } = await params;
 
   const columns =
@@ -339,16 +414,15 @@ async function OpportunityDetailsContent({
     );
   }
 
-  if (!opportunity) {
-    notFound();
-  }
+  if (!opportunity) notFound();
 
-  const { data: allOpportunities, error: relatedError } =
-    await supabase
-      .from("Opportunities")
-      .select(columns)
-      .order("created_at", { ascending: false })
-      .limit(500);
+  const expired = isOpportunityExpired(opportunity.deadline);
+
+  const { data: allOpportunities, error: relatedError } = await supabase
+    .from("Opportunities")
+    .select(columns)
+    .order("created_at", { ascending: false })
+    .limit(500);
 
   if (relatedError) {
     console.error(
@@ -360,9 +434,7 @@ async function OpportunityDetailsContent({
   const relatedOpportunities: Opportunity[] = (
     (allOpportunities ?? []) as Opportunity[]
   )
-    .filter(
-      (item) => String(item.id) !== String(opportunity.id)
-    )
+    .filter((item) => String(item.id) !== String(opportunity.id))
     .map((item) => ({
       opportunity: item,
       score: getRelatedScore(opportunity, item),
@@ -405,10 +477,7 @@ async function OpportunityDetailsContent({
             Home
           </Link>
           {" / "}
-          <Link
-            href="/opportunities"
-            className="hover:text-blue-700"
-          >
+          <Link href="/opportunities" className="hover:text-blue-700">
             Opportunities
           </Link>
           {" / "}
@@ -420,6 +489,25 @@ async function OpportunityDetailsContent({
         <div className="grid w-full min-w-0 grid-cols-1 items-start gap-6 sm:gap-7 lg:grid-cols-12">
           <article className="w-full min-w-0 lg:col-span-8">
             <div className="w-full min-w-0 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-7 lg:p-9">
+              {expired && (
+                <div
+                  role="status"
+                  className="mb-6 flex min-w-0 items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-red-800"
+                >
+                  <span aria-hidden="true" className="text-xl">
+                    ⛔
+                  </span>
+                  <div className="min-w-0">
+                    <p className="font-bold">Application Closed</p>
+                    <p className="mt-1 text-sm leading-6">
+                      The application deadline for this opportunity has
+                      passed. You can still review the details, but the
+                      listing is no longer presented as open for applications.
+                    </p>
+                  </div>
+                </div>
+              )}
+
               <p className="mb-3 break-words text-sm font-semibold uppercase tracking-wide text-blue-700">
                 {categories}
               </p>
@@ -436,48 +524,46 @@ async function OpportunityDetailsContent({
 
               <div className="mb-8 grid min-w-0 grid-cols-1 gap-4 rounded-xl bg-gray-50 p-4 sm:grid-cols-2 sm:p-5">
                 <div className="min-w-0">
-                  <p className="text-sm text-gray-500">
-                    Location
-                  </p>
+                  <p className="text-sm text-gray-500">Location</p>
                   <p className="mt-1 break-words font-semibold">
                     {opportunity.country || "Not specified"}
                   </p>
                 </div>
 
                 <div className="min-w-0">
-                  <p className="text-sm text-gray-500">
-                    Funding
-                  </p>
+                  <p className="text-sm text-gray-500">Funding</p>
                   <p className="mt-1 break-words font-semibold">
                     {opportunity.funding || "Not specified"}
                   </p>
                 </div>
 
                 <div className="min-w-0">
-                  <p className="text-sm text-gray-500">
-                    Study level
-                  </p>
+                  <p className="text-sm text-gray-500">Study level</p>
                   <p className="mt-1 break-words font-semibold">
                     {studyLevels}
                   </p>
                 </div>
 
                 <div className="min-w-0">
-                  <p className="text-sm text-gray-500">
-                    Field of study
-                  </p>
+                  <p className="text-sm text-gray-500">Field of study</p>
                   <p className="mt-1 break-words font-semibold">
                     {fields}
                   </p>
                 </div>
 
-                <div className="min-w-0">
+                <div className="min-w-0 sm:col-span-2">
                   <p className="text-sm text-gray-500">
                     Application deadline
                   </p>
                   <p className="mt-1 break-words font-semibold">
                     {formatDate(opportunity.deadline)}
                   </p>
+
+                  {expired && (
+                    <p className="mt-2 inline-flex max-w-full items-center rounded-full border border-red-200 bg-red-50 px-3 py-1 text-sm font-semibold text-red-700">
+                      Application Closed
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -505,24 +591,18 @@ async function OpportunityDetailsContent({
                         a: ({ href, children }) => {
                           const safeHref =
                             href &&
-                            /^(https?:\/\/|mailto:|\/|#)/i.test(
-                              href
-                            );
+                            /^(https?:\/\/|mailto:|\/|#)/i.test(href);
 
-                          if (!safeHref) {
-                            return <>{children}</>;
-                          }
+                          if (!safeHref) return <>{children}</>;
+
+                          const external = /^https?:\/\//i.test(href);
 
                           return (
                             <a
                               href={href}
-                              target={
-                                /^https?:\/\//i.test(href)
-                                  ? "_blank"
-                                  : undefined
-                              }
+                              target={external ? "_blank" : undefined}
                               rel={
-                                /^https?:\/\//i.test(href)
+                                external
                                   ? "noopener noreferrer"
                                   : undefined
                               }
@@ -533,38 +613,44 @@ async function OpportunityDetailsContent({
                         },
                       }}
                     >
-                      {prepareDescription(
-                        opportunity.description
-                      )}
+                      {prepareDescription(opportunity.description)}
                     </ReactMarkdown>
                   </div>
                 ) : (
                   <p className="break-words text-justify text-base leading-7 text-gray-600 sm:text-[17px] lg:text-lg">
-                    Detailed information about this opportunity
-                    has not yet been provided. Visit the official
-                    application website for further information.
+                    Detailed information about this opportunity has not
+                    yet been provided. Visit the official application
+                    website for further information.
                   </p>
                 )}
               </section>
 
               {opportunity.application_link &&
-                /^https?:\/\//i.test(
-                  opportunity.application_link.trim()
-                ) && (
+                /^https?:\/\//i.test(opportunity.application_link.trim()) && (
                   <div className="min-w-0">
-                    <a
-                      href={opportunity.application_link.trim()}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex max-w-full items-center justify-center rounded-lg bg-blue-700 px-5 py-3 text-center font-semibold text-white transition hover:bg-blue-800 sm:px-6"
-                    >
-                      Visit Official Application Website
-                    </a>
+                    {expired ? (
+                      <div
+                        aria-disabled="true"
+                        className="inline-flex max-w-full cursor-not-allowed items-center justify-center gap-2 rounded-lg border border-red-200 bg-red-50 px-5 py-3 text-center font-semibold text-red-700 sm:px-6"
+                      >
+                        <span aria-hidden="true">🔒</span>
+                        Application Closed
+                      </div>
+                    ) : (
+                      <a
+                        href={opportunity.application_link.trim()}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex max-w-full items-center justify-center rounded-lg bg-blue-700 px-5 py-3 text-center font-semibold text-white transition hover:bg-blue-800 sm:px-6"
+                      >
+                        Visit Official Application Website
+                      </a>
+                    )}
 
                     <p className="mt-3 break-words text-justify text-sm leading-6 text-gray-500 sm:text-base sm:leading-7">
-                      Check the official website for the latest
-                      eligibility requirements, application
-                      instructions and deadlines.
+                      {expired
+                        ? "The listed deadline has passed. Check the official website to see whether the organisation has announced an extension or a new application period."
+                        : "Check the official website for the latest eligibility requirements, application instructions and deadlines."}
                     </p>
                   </div>
                 )}
@@ -583,8 +669,8 @@ async function OpportunityDetailsContent({
                 </h2>
 
                 <p className="mt-2 text-justify text-sm leading-6 text-gray-600">
-                  Get scholarships, jobs, fellowships and grants
-                  delivered to your inbox.
+                  Get scholarships, jobs, fellowships and grants delivered
+                  to your inbox.
                 </p>
 
                 <div className="mt-4 min-w-0">
@@ -592,8 +678,8 @@ async function OpportunityDetailsContent({
                 </div>
 
                 <p className="mt-3 text-justify text-xs leading-5 text-gray-500">
-                  Subscribe for updates about new opportunities
-                  published on Opportunity Sphere.
+                  Subscribe for updates about new opportunities published
+                  on Opportunity Sphere.
                 </p>
               </div>
             </div>
@@ -604,42 +690,24 @@ async function OpportunityDetailsContent({
               </h2>
 
               <ul className="mt-4 space-y-3 text-sm leading-6 text-gray-600">
-                <li className="flex min-w-0 items-start gap-2">
-                  <span className="shrink-0 font-bold text-green-700">
-                    ✓
-                  </span>
-                  <span className="min-w-0 break-words text-justify">
-                    Confirm that you meet the eligibility criteria.
-                  </span>
-                </li>
-
-                <li className="flex min-w-0 items-start gap-2">
-                  <span className="shrink-0 font-bold text-green-700">
-                    ✓
-                  </span>
-                  <span className="min-w-0 break-words text-justify">
-                    Prepare all required documents.
-                  </span>
-                </li>
-
-                <li className="flex min-w-0 items-start gap-2">
-                  <span className="shrink-0 font-bold text-green-700">
-                    ✓
-                  </span>
-                  <span className="min-w-0 break-words text-justify">
-                    Check the official application deadline.
-                  </span>
-                </li>
-
-                <li className="flex min-w-0 items-start gap-2">
-                  <span className="shrink-0 font-bold text-green-700">
-                    ✓
-                  </span>
-                  <span className="min-w-0 break-words text-justify">
-                    Submit your application through the official
-                    website.
-                  </span>
-                </li>
+                {[
+                  "Confirm that you meet the eligibility criteria.",
+                  "Prepare all required documents.",
+                  "Check the official application deadline.",
+                  "Submit your application through the official website.",
+                ].map((item) => (
+                  <li
+                    key={item}
+                    className="flex min-w-0 items-start gap-2"
+                  >
+                    <span className="shrink-0 font-bold text-green-700">
+                      ✓
+                    </span>
+                    <span className="min-w-0 break-words text-justify">
+                      {item}
+                    </span>
+                  </li>
+                ))}
               </ul>
             </div>
           </aside>
@@ -653,87 +721,88 @@ async function OpportunityDetailsContent({
               </h2>
 
               <p className="mt-2 break-words text-justify text-base leading-7 text-gray-600 sm:text-[17px] sm:leading-8 lg:text-lg">
-                Explore other scholarships, fellowships, grants,
-                research opportunities and more that may match
-                your interests.
+                Explore other scholarships, fellowships, grants, research
+                opportunities and more that may match your interests.
               </p>
             </div>
 
             <div className="grid w-full min-w-0 grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
-              {relatedOpportunities.map((item) => (
-                <article
-                  key={String(item.id)}
-                  className="min-w-0 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm transition hover:-translate-y-1 hover:shadow-md"
-                >
-                  <Link
-                    href={`/opportunity/${encodeURIComponent(
-                      item.slug || String(item.id)
-                    )}`}
-                    className="block h-full min-w-0"
+              {relatedOpportunities.map((item) => {
+                const itemExpired = isOpportunityExpired(item.deadline);
+
+                return (
+                  <article
+                    key={String(item.id)}
+                    className="min-w-0 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm transition hover:-translate-y-1 hover:shadow-md"
                   >
-                    {item.image_url && (
-                      <div className="w-full min-w-0 bg-gray-100">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={item.image_url}
-                          alt={item.title}
-                          loading="lazy"
-                          className="block h-40 w-full object-cover"
-                        />
-                      </div>
-                    )}
-
-                    <div className="min-w-0 break-words p-4 sm:p-5">
-                      <p className="mb-2 break-words text-xs font-semibold uppercase tracking-wide text-blue-700">
-                        {formatList(item.category)}
-                      </p>
-
-                      <h3 className="break-words text-lg font-bold leading-snug text-gray-900">
-                        {item.title}
-                      </h3>
-
-                      {item.organization && (
-                        <p className="mt-2 break-words text-sm text-gray-600">
-                          {item.organization}
-                        </p>
+                    <Link
+                      href={getOpportunityPath(item)}
+                      className="block h-full min-w-0"
+                    >
+                      {item.image_url && (
+                        <div className="w-full min-w-0 bg-gray-100">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={item.image_url}
+                            alt={item.title}
+                            loading="lazy"
+                            className="block h-40 w-full object-cover"
+                          />
+                        </div>
                       )}
 
-                      <div className="mt-4 space-y-2 break-words text-sm text-gray-600">
-                        {item.country && (
-                          <p>
-                            <span className="font-semibold">
-                              Location:
-                            </span>{" "}
-                            {item.country}
+                      <div className="min-w-0 break-words p-4 sm:p-5">
+                        <p className="mb-2 break-words text-xs font-semibold uppercase tracking-wide text-blue-700">
+                          {formatList(item.category)}
+                        </p>
+
+                        {itemExpired && (
+                          <span className="mb-3 inline-flex max-w-full rounded-full border border-red-200 bg-red-50 px-3 py-1 text-xs font-bold text-red-700">
+                            Application Closed
+                          </span>
+                        )}
+
+                        <h3 className="break-words text-lg font-bold leading-snug text-gray-900">
+                          {item.title}
+                        </h3>
+
+                        {item.organization && (
+                          <p className="mt-2 break-words text-sm text-gray-600">
+                            {item.organization}
                           </p>
                         )}
 
-                        {item.funding && (
-                          <p>
-                            <span className="font-semibold">
-                              Funding:
-                            </span>{" "}
-                            {item.funding}
-                          </p>
-                        )}
+                        <div className="mt-4 space-y-2 break-words text-sm text-gray-600">
+                          {item.country && (
+                            <p>
+                              <span className="font-semibold">Location:</span>{" "}
+                              {item.country}
+                            </p>
+                          )}
 
-                        {item.deadline && (
-                          <p>
-                            <span className="font-semibold">
-                              Deadline:
-                            </span>{" "}
-                            {formatDate(item.deadline)}
-                          </p>
-                        )}
+                          {item.funding && (
+                            <p>
+                              <span className="font-semibold">Funding:</span>{" "}
+                              {item.funding}
+                            </p>
+                          )}
+
+                          {item.deadline && (
+                            <p>
+                              <span className="font-semibold">Deadline:</span>{" "}
+                              {formatDate(item.deadline)}
+                            </p>
+                          )}
+                        </div>
+
+                        <span className="mt-5 inline-block font-semibold text-blue-700">
+                          View opportunity →
+                        </span>
                       </div>
-
-                      <span className="mt-5 inline-block font-semibold text-blue-700">
-                        View opportunity →
-                      </span>
-                    </div>
-                  </Link>
-                </article>
-              ))}
+                    </Link>
+                  </article>
+                );
+              })}
             </div>
           </section>
         )}
@@ -781,8 +850,8 @@ async function OpportunityDetailsContent({
       <footer className="w-full border-t border-gray-200 bg-white px-4 py-7 sm:px-6 lg:px-8">
         <div className="mx-auto flex w-full max-w-7xl min-w-0 flex-col items-center justify-between gap-4 text-center text-sm text-gray-500 sm:flex-row sm:text-left">
           <p>
-            © {new Date().getFullYear()} Opportunity Sphere.
-            All rights reserved.
+            © {new Date().getFullYear()} Opportunity Sphere. All rights
+            reserved.
           </p>
 
           <nav
@@ -797,10 +866,7 @@ async function OpportunityDetailsContent({
               Contact
             </Link>
 
-            <Link
-              href="/privacy-policy"
-              className="hover:text-blue-700"
-            >
+            <Link href="/privacy-policy" className="hover:text-blue-700">
               Privacy Policy
             </Link>
           </nav>
@@ -817,9 +883,7 @@ export default async function OpportunityDetailsPage({
     <Suspense
       fallback={
         <main className="min-h-screen w-full bg-gray-50 px-4 py-8 sm:px-6">
-          <p className="text-gray-600">
-            Loading opportunity details...
-          </p>
+          <p className="text-gray-600">Loading opportunity details...</p>
         </main>
       }
     >

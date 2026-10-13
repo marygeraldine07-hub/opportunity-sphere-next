@@ -13,6 +13,7 @@ type Opportunity = {
   category: string | string[] | null;
   country: string | null;
   study_level: string | string[] | null;
+  field?: string | string[] | null;
   funding: string | null;
   deadline: string | null;
   application_link: string | null;
@@ -155,6 +156,17 @@ function asText(
   return value ?? "";
 }
 
+function normalizeSearchText(value: unknown): string {
+  return String(value ?? "")
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/&/g, " and ")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()
+    .replace(/\s+/g, " ");
+}
+
 function categoryValues(
   value: string | string[] | null | undefined
 ): string[] {
@@ -214,11 +226,14 @@ function isExpired(deadline: string | null): boolean {
 
   if (dateOnly) {
     const deadlineEnd = new Date(`${deadline}T23:59:59.999`);
+
     if (Number.isNaN(deadlineEnd.getTime())) return false;
+
     return deadlineEnd.getTime() < Date.now();
   }
 
   const date = new Date(deadline);
+
   if (Number.isNaN(date.getTime())) return false;
 
   return date.getTime() < Date.now();
@@ -231,6 +246,7 @@ function OpportunityCard({
 }) {
   const category =
     categoryValues(opportunity.category)[0] || "Opportunity";
+
   const slug = opportunity.slug || String(opportunity.id);
   const studyLevel = asText(opportunity.study_level);
 
@@ -363,6 +379,7 @@ function SectionHeading({
 }
 
 export default function Home() {
+  // Keep all opportunities in state so search can find expired listings.
   const [opportunities, setOpportunities] = useState<Opportunity[]>([]);
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
@@ -375,10 +392,10 @@ export default function Home() {
     const { data, error: fetchError } = await supabase
       .from("Opportunities")
       .select(
-        "id,title,organization,category,country,study_level,funding,deadline,application_link,image_url,featured,slug,created_at,description"
+        "id,title,organization,category,country,study_level,field,funding,deadline,application_link,image_url,featured,slug,created_at,description"
       )
       .order("created_at", { ascending: false })
-      .limit(60);
+      .limit(1000);
 
     if (fetchError) {
       console.error(
@@ -394,11 +411,13 @@ export default function Home() {
       return;
     }
 
-    const currentOpportunities = ((data || []) as Opportunity[])
-      .filter((item) => !isExpired(item.deadline))
+    // IMPORTANT:
+    // Do not remove expired opportunities here.
+    // Search needs access to both current and expired listings.
+    const allOpportunities = ((data || []) as Opportunity[])
       .filter((item) => Boolean(item.title));
 
-    setOpportunities(currentOpportunities);
+    setOpportunities(allOpportunities);
     setLoading(false);
   }, []);
 
@@ -406,34 +425,49 @@ export default function Home() {
     void loadOpportunities();
   }, [loadOpportunities]);
 
-  const normalizedSearch = search.trim().toLowerCase();
+  const normalizedSearch = normalizeSearchText(search);
 
+  const searchTerms = normalizedSearch
+    ? normalizedSearch.split(" ")
+    : [];
+
+  // Search includes expired and current opportunities.
   const searchResults = useMemo(() => {
-    if (!normalizedSearch) return [];
+    if (searchTerms.length === 0) return [];
 
     return opportunities
       .filter((item) => {
-        const searchable = [
-          item.title,
-          item.organization,
-          categoryText(item),
-          item.country,
-          asText(item.study_level),
-          item.funding,
-          item.description,
-        ]
-          .filter(Boolean)
-          .join(" ")
-          .toLowerCase();
+        const searchable = normalizeSearchText(
+          [
+            item.title,
+            item.organization,
+            categoryText(item),
+            item.country,
+            asText(item.study_level),
+            asText(item.field),
+            item.funding,
+            item.description,
+          ]
+            .filter(Boolean)
+            .join(" ")
+        );
 
-        return searchable.includes(normalizedSearch);
+        return searchTerms.every((term) =>
+          searchable.includes(term)
+        );
       })
       .slice(0, 5);
   }, [opportunities, normalizedSearch]);
 
-  const featured = useMemo(
-    () => opportunities.filter((item) => item.featured).slice(0, 6),
+  // Normal homepage sections show only opportunities that have not expired.
+  const currentOpportunities = useMemo(
+    () => opportunities.filter((item) => !isExpired(item.deadline)),
     [opportunities]
+  );
+
+  const featured = useMemo(
+    () => currentOpportunities.filter((item) => item.featured).slice(0, 6),
+    [currentOpportunities]
   );
 
   function openSearchResults() {
@@ -511,7 +545,7 @@ export default function Home() {
 
               <p className="mt-2 text-sm leading-6 text-slate-300">
                 Search the available listings by title, organisation,
-                country, study level or funding type.
+                country, study level, field, description or funding type.
               </p>
             </div>
 
@@ -546,33 +580,47 @@ export default function Home() {
             {normalizedSearch && (
               <div className="mt-3 overflow-hidden rounded-xl bg-white text-slate-900">
                 {searchResults.length > 0 ? (
-                  searchResults.map((item) => (
-                    <Link
-                      key={item.id}
-                      href={`/opportunity/${encodeURIComponent(
-                        item.slug || String(item.id)
-                      )}`}
-                      className="block border-b border-slate-100 px-4 py-3 last:border-0 hover:bg-blue-50"
-                    >
-                      <span className="block text-sm font-semibold">
-                        {item.title}
-                      </span>
+                  searchResults.map((item) => {
+                    const expired = isExpired(item.deadline);
 
-                      <span className="mt-1 block text-xs text-slate-500">
-                        {[item.organization, item.country]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </span>
-                    </Link>
-                  ))
+                    return (
+                      <Link
+                        key={item.id}
+                        href={`/opportunity/${encodeURIComponent(
+                          item.slug || String(item.id)
+                        )}`}
+                        className="block border-b border-slate-100 px-4 py-3 last:border-0 hover:bg-blue-50"
+                      >
+                        <span className="flex flex-wrap items-center gap-2 text-sm font-semibold">
+                          {item.title}
+
+                          {expired && (
+                            <span className="rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-red-700">
+                              Deadline passed
+                            </span>
+                          )}
+                        </span>
+
+                        <span className="mt-1 block text-xs text-slate-500">
+                          {[item.organization, item.country]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </span>
+
+                        <span className="mt-1 block text-xs text-slate-500">
+                          Deadline: {formatDate(item.deadline)}
+                        </span>
+                      </Link>
+                    );
+                  })
                 ) : loading ? (
                   <p className="p-4 text-sm text-slate-500">
                     Loading opportunities...
                   </p>
                 ) : (
                   <p className="p-4 text-sm text-slate-500">
-                    No matching opportunities found in the listings
-                    currently loaded. Try another search or view all results.
+                    No matching opportunities found in the current listings.
+                    Try another keyword or view all results.
                   </p>
                 )}
 
@@ -709,7 +757,7 @@ export default function Home() {
         </div>
       </section>
 
-      {/* Featured opportunities */}
+      {/* Featured opportunities: expired listings excluded */}
       <section className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8">
         <SectionHeading
           eyebrow="Selected listings"
@@ -762,9 +810,9 @@ export default function Home() {
         )}
       </section>
 
-      {/* Latest category listings */}
+      {/* Latest category listings: expired listings excluded */}
       {listingSections.map((section, index) => {
-        const items = opportunities
+        const items = currentOpportunities
           .filter((item) => matchesCategory(item, section.category))
           .slice(0, 6);
 
