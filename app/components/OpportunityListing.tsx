@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { supabase } from "@/lib/supabase";
@@ -241,6 +241,9 @@ export default function OpportunityListing({
 }: OpportunityListingProps) {
   const pathname = usePathname();
 
+  // Used to scroll back to the listing when pagination changes.
+  const listingTopRef = useRef<HTMLElement | null>(null);
+
   const [opportunities, setOpportunities] = useState<Opportunity[]>(
     initialOpportunities ?? []
   );
@@ -255,20 +258,20 @@ export default function OpportunityListing({
   const [selectedFunding, setSelectedFunding] = useState("all");
   const [sortBy, setSortBy] = useState<SortOption>("newest");
   const [currentPage, setCurrentPage] = useState(1);
-
-  // Calculate today's date after mounting, avoiding a current-time
-  // calculation during the initial prerender.
   const [today, setToday] = useState("");
 
+  // Calculate the Nigerian date after mounting.
   useEffect(() => {
     setToday(getTodayInNigeria());
   }, []);
 
+  // Read a search term supplied through the URL.
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     setSearchTerm(params.get("search") ?? "");
   }, []);
 
+  // Use server-provided data when available.
   useEffect(() => {
     if (initialOpportunities !== undefined) {
       setOpportunities(initialOpportunities);
@@ -306,7 +309,7 @@ export default function OpportunityListing({
       setLoading(false);
     }
 
-    fetchOpportunities();
+    void fetchOpportunities();
 
     return () => {
       cancelled = true;
@@ -358,6 +361,7 @@ export default function OpportunityListing({
       }
 
       if (normalizedSearch) {
+        // Descriptions are excluded because the cached listing query omits them.
         const searchableText = normalize(
           [
             opportunity.title,
@@ -367,7 +371,6 @@ export default function OpportunityListing({
             opportunity.field,
             opportunity.study_level,
             opportunity.funding,
-            opportunity.description,
             opportunity.deadline,
           ]
             .filter(Boolean)
@@ -445,6 +448,27 @@ export default function OpportunityListing({
     setCurrentPage(1);
   }, [searchTerm, selectedCountry, selectedFunding, sortBy, category]);
 
+  // Prevent the current page from exceeding the available pages.
+  useEffect(() => {
+    setCurrentPage((page) => Math.min(page, totalPages));
+  }, [totalPages]);
+
+  // Change page and smoothly return to the top of the listing.
+  function goToPage(page: number) {
+    const nextPage = Math.max(1, Math.min(totalPages, page));
+
+    if (nextPage === currentPage) {
+      return;
+    }
+
+    setCurrentPage(nextPage);
+
+    listingTopRef.current?.scrollIntoView({
+      behavior: "smooth",
+      block: "start",
+    });
+  }
+
   function clearFilters() {
     setSearchTerm("");
     setSelectedCountry("all");
@@ -458,7 +482,10 @@ export default function OpportunityListing({
   }
 
   return (
-    <main className="min-h-screen bg-gray-50">
+    <main
+      ref={listingTopRef}
+      className="min-h-screen bg-gray-50 scroll-mt-4"
+    >
       <section className="mx-auto w-full max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
         <div className="mb-8">
           <p className="mb-2 text-sm font-semibold uppercase tracking-wider text-blue-700">
@@ -839,9 +866,7 @@ export default function OpportunityListing({
           >
             <button
               type="button"
-              onClick={() =>
-                setCurrentPage((page) => Math.max(1, page - 1))
-              }
+              onClick={() => goToPage(currentPage - 1)}
               disabled={currentPage === 1}
               className="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40"
             >
@@ -865,7 +890,7 @@ export default function OpportunityListing({
 
                   <button
                     type="button"
-                    onClick={() => setCurrentPage(page)}
+                    onClick={() => goToPage(page)}
                     aria-current={currentPage === page ? "page" : undefined}
                     className={`min-w-10 rounded-lg border px-3 py-2 text-sm font-medium ${
                       currentPage === page
@@ -880,9 +905,7 @@ export default function OpportunityListing({
 
             <button
               type="button"
-              onClick={() =>
-                setCurrentPage((page) => Math.min(totalPages, page + 1))
-              }
+              onClick={() => goToPage(currentPage + 1)}
               disabled={currentPage === totalPages}
               className="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40"
             >
