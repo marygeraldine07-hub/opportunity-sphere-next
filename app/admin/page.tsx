@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -49,10 +50,7 @@ function getCategories(opportunity: Opportunity): string[] {
   const category = opportunity.category;
 
   if (!category) return [];
-
-  if (Array.isArray(category)) {
-    return category.map(String);
-  }
+  if (Array.isArray(category)) return category.map(String);
 
   return [String(category)];
 }
@@ -64,6 +62,65 @@ function hasCategory(
   return getCategories(opportunity).some(
     (item) => item.toLowerCase() === category.toLowerCase()
   );
+}
+
+/**
+ * Detects image URLs hosted outside Opportunity Sphere.
+ *
+ * Recognized internal images:
+ * - Relative/local image paths
+ * - opportunitysphere.com and its subdomains
+ * - Supabase Storage URLs containing the opportunity-images bucket
+ *
+ * This checks the URL, not whether the remote image actually loads.
+ */
+function isHotlinkedImage(imageUrl?: string | null): boolean {
+  const value = imageUrl?.trim();
+
+  if (!value) return false;
+
+  // Local or relative paths are not considered hotlinked.
+  if (
+    value.startsWith("/") ||
+    value.startsWith("./") ||
+    value.startsWith("../") ||
+    value.startsWith("data:") ||
+    value.startsWith("blob:")
+  ) {
+    return false;
+  }
+
+  try {
+    const url = new URL(value);
+
+    if (url.protocol !== "https:" && url.protocol !== "http:") {
+      return false;
+    }
+
+    const hostname = url.hostname.toLowerCase();
+
+    // Your own website and its subdomains.
+    if (
+      hostname === "opportunitysphere.com" ||
+      hostname.endsWith(".opportunitysphere.com")
+    ) {
+      return false;
+    }
+
+    // Images stored in the Opportunity Sphere Supabase bucket.
+    const isSupabaseStorage =
+      hostname.endsWith(".supabase.co") &&
+      url.pathname.includes("/storage/v1/object/") &&
+      url.pathname.includes("/opportunity-images/");
+
+    if (isSupabaseStorage) return false;
+
+    // Any other absolute HTTP(S) image URL is externally hosted.
+    return true;
+  } catch {
+    // Malformed or unrecognized URLs should be checked manually.
+    return false;
+  }
 }
 
 function formatDate(date?: string | null): string {
@@ -90,17 +147,13 @@ function getDeadlineStatus(
 
   const deadline = new Date(date);
 
-  if (Number.isNaN(deadline.getTime())) {
-    return "normal";
-  }
+  if (Number.isNaN(deadline.getTime())) return "normal";
 
   const today = new Date();
   today.setHours(0, 0, 0, 0);
-
   deadline.setHours(0, 0, 0, 0);
 
-  const difference =
-    deadline.getTime() - today.getTime();
+  const difference = deadline.getTime() - today.getTime();
 
   if (difference < 0) return "expired";
 
@@ -144,12 +197,15 @@ export default function AdminDashboard() {
   const [searchTerm, setSearchTerm] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("All");
   const [sendingUpdates, setSendingUpdates] = useState(false);
+  const [hotlinkedOnly, setHotlinkedOnly] = useState(false);
+
   const [updatingFeaturedId, setUpdatingFeaturedId] = useState<
     string | number | null
   >(null);
-  const [deletingId, setDeletingId] = useState<string | number | null>(
-    null
-  );
+
+  const [deletingId, setDeletingId] = useState<
+    string | number | null
+  >(null);
 
   const fetchOpportunities = useCallback(async () => {
     setLoading(true);
@@ -161,9 +217,7 @@ export default function AdminDashboard() {
         error: authError,
       } = await supabase.auth.getUser();
 
-      if (authError) {
-        throw authError;
-      }
+      if (authError) throw authError;
 
       if (!user) {
         router.replace("/admin/login");
@@ -175,16 +229,12 @@ export default function AdminDashboard() {
         .select("*")
         .order("created_at", { ascending: false });
 
-      if (error) {
-        throw error;
-      }
+      if (error) throw error;
 
       setOpportunities((data ?? []) as Opportunity[]);
     } catch (error: unknown) {
       console.error("Error loading admin dashboard:", error);
-      setErrorMessage(
-        getErrorMessage(error) || "Failed to load opportunities."
-      );
+      setErrorMessage(getErrorMessage(error));
     } finally {
       setLoading(false);
     }
@@ -194,7 +244,6 @@ export default function AdminDashboard() {
     void fetchOpportunities();
   }, [fetchOpportunities]);
 
-  // Sign out
   const handleLogout = async () => {
     const { error } = await supabase.auth.signOut();
 
@@ -207,7 +256,6 @@ export default function AdminDashboard() {
     router.refresh();
   };
 
-  // Send opportunity updates to active newsletter subscribers
   const handleSendOpportunityUpdates = async () => {
     const confirmed = window.confirm(
       "Are you sure you want to send opportunity updates to all active subscribers?"
@@ -218,18 +266,14 @@ export default function AdminDashboard() {
     setSendingUpdates(true);
 
     try {
-      const {
-        data: settings,
-        error: settingsError,
-      } = await supabase
-        .from("NewsletterSettings")
-        .select("*")
-        .eq("id", 1)
-        .maybeSingle();
+      const { data: settings, error: settingsError } =
+        await supabase
+          .from("NewsletterSettings")
+          .select("*")
+          .eq("id", 1)
+          .maybeSingle();
 
-      if (settingsError) {
-        throw settingsError;
-      }
+      if (settingsError) throw settingsError;
 
       const newsletterSettings =
         settings as NewsletterSettings | null;
@@ -254,9 +298,7 @@ export default function AdminDashboard() {
         error: opportunitiesError,
       } = await opportunityQuery;
 
-      if (opportunitiesError) {
-        throw opportunitiesError;
-      }
+      if (opportunitiesError) throw opportunitiesError;
 
       if (!newOpportunities || newOpportunities.length === 0) {
         alert(
@@ -265,17 +307,13 @@ export default function AdminDashboard() {
         return;
       }
 
-      const {
-        data: subscriberRows,
-        error: subscribersError,
-      } = await supabase
-        .from("Subscribers")
-        .select("email")
-        .eq("active", true);
+      const { data: subscriberRows, error: subscribersError } =
+        await supabase
+          .from("Subscribers")
+          .select("email")
+          .eq("active", true);
 
-      if (subscribersError) {
-        throw subscribersError;
-      }
+      if (subscribersError) throw subscribersError;
 
       const subscribers = ((subscriberRows ?? []) as Subscriber[])
         .map((subscriber) => subscriber.email)
@@ -286,22 +324,18 @@ export default function AdminDashboard() {
         return;
       }
 
-      const {
-        data: result,
-        error: functionError,
-      } = await supabase.functions.invoke(
-        "send-opportunity-update",
-        {
-          body: {
-            subscribers,
-            opportunities: newOpportunities,
-          },
-        }
-      );
+      const { data: result, error: functionError } =
+        await supabase.functions.invoke(
+          "send-opportunity-update",
+          {
+            body: {
+              subscribers,
+              opportunities: newOpportunities,
+            },
+          }
+        );
 
-      if (functionError) {
-        throw functionError;
-      }
+      if (functionError) throw functionError;
 
       const successful = Number(result?.successful ?? 0);
       const failed = Number(result?.failed ?? 0);
@@ -323,6 +357,7 @@ export default function AdminDashboard() {
           alert(
             "The newsletter was sent, but its last-sent timestamp could not be saved."
           );
+
           return;
         }
       }
@@ -338,7 +373,6 @@ export default function AdminDashboard() {
     }
   };
 
-  // Manually delete an opportunity
   const handleDelete = async (id: string | number) => {
     const confirmed = window.confirm(
       "Are you sure you want to delete this opportunity? This action cannot be undone."
@@ -354,9 +388,7 @@ export default function AdminDashboard() {
         .delete()
         .eq("id", id);
 
-      if (error) {
-        throw error;
-      }
+      if (error) throw error;
 
       setOpportunities((current) =>
         current.filter((opportunity) => opportunity.id !== id)
@@ -369,7 +401,6 @@ export default function AdminDashboard() {
     }
   };
 
-  // Mark or unmark an opportunity as featured
   const toggleFeatured = async (opportunity: Opportunity) => {
     const newFeaturedValue = !opportunity.featured;
 
@@ -381,9 +412,7 @@ export default function AdminDashboard() {
         .update({ featured: newFeaturedValue })
         .eq("id", opportunity.id);
 
-      if (error) {
-        throw error;
-      }
+      if (error) throw error;
 
       setOpportunities((current) =>
         current.map((item) =>
@@ -400,12 +429,28 @@ export default function AdminDashboard() {
     }
   };
 
-  // Search and category filtering
+  // Count only externally hosted image URLs.
+  const hotlinkedCount = useMemo(
+    () =>
+      opportunities.filter((opportunity) =>
+        isHotlinkedImage(opportunity.image_url)
+      ).length,
+    [opportunities]
+  );
+
+  // Search, category filter, and optional hotlinked-only filter.
   const filteredOpportunities = useMemo(() => {
     const search = searchTerm.trim().toLowerCase();
 
     return opportunities.filter((opportunity) => {
       const opportunityCategories = getCategories(opportunity);
+
+      if (
+        hotlinkedOnly &&
+        !isHotlinkedImage(opportunity.image_url)
+      ) {
+        return false;
+      }
 
       const matchesSelectedCategory =
         categoryFilter === "All" ||
@@ -434,9 +479,13 @@ export default function AdminDashboard() {
 
       return searchableText.includes(search);
     });
-  }, [opportunities, searchTerm, categoryFilter]);
+  }, [
+    opportunities,
+    searchTerm,
+    categoryFilter,
+    hotlinkedOnly,
+  ]);
 
-  // Dashboard statistics
   const statistics = useMemo(() => {
     const countCategory = (category: string) =>
       opportunities.filter((opportunity) =>
@@ -464,9 +513,14 @@ export default function AdminDashboard() {
     ];
   }, [opportunities]);
 
+  const clearFilters = () => {
+    setSearchTerm("");
+    setCategoryFilter("All");
+    setHotlinkedOnly(false);
+  };
+
   return (
     <main className="min-h-screen bg-slate-50 text-slate-900">
-      {/* Dashboard header */}
       <header className="border-b border-slate-200 bg-white">
         <div className="mx-auto flex max-w-[1600px] flex-col justify-between gap-5 px-4 py-6 sm:px-6 lg:flex-row lg:items-center lg:px-8">
           <div>
@@ -490,6 +544,21 @@ export default function AdminDashboard() {
             >
               Subscribers
             </Link>
+
+            <button
+              type="button"
+              onClick={() => {
+                setHotlinkedOnly(true);
+                setSearchTerm("");
+                setCategoryFilter("All");
+                document
+                  .getElementById("opportunities-panel")
+                  ?.scrollIntoView({ behavior: "smooth" });
+              }}
+              className="rounded-lg border border-orange-200 bg-orange-50 px-4 py-2.5 text-sm font-semibold text-orange-800 hover:bg-orange-100"
+            >
+              Hotlinked Images ({loading ? "…" : hotlinkedCount})
+            </button>
 
             <button
               type="button"
@@ -519,7 +588,6 @@ export default function AdminDashboard() {
       </header>
 
       <div className="mx-auto max-w-[1600px] space-y-8 px-4 py-8 sm:px-6 lg:px-8">
-        {/* Statistics */}
         <section>
           <div className="mb-4">
             <h2 className="text-lg font-bold">Overview</h2>
@@ -537,36 +605,95 @@ export default function AdminDashboard() {
                 <p className="text-sm text-slate-600">
                   {statistic.label}
                 </p>
-
                 <p className="mt-3 text-3xl font-extrabold tracking-tight">
                   {loading ? "—" : statistic.value}
                 </p>
               </div>
             ))}
+
+            <button
+              type="button"
+              onClick={() => {
+                setHotlinkedOnly(true);
+                setSearchTerm("");
+                setCategoryFilter("All");
+                document
+                  .getElementById("opportunities-panel")
+                  ?.scrollIntoView({ behavior: "smooth" });
+              }}
+              className="rounded-xl border border-orange-200 bg-orange-50 p-5 text-left shadow-sm transition hover:bg-orange-100"
+            >
+              <p className="text-sm font-semibold text-orange-800">
+                Hotlinked Images
+              </p>
+              <p className="mt-3 text-3xl font-extrabold tracking-tight text-orange-900">
+                {loading ? "—" : hotlinkedCount}
+              </p>
+              <p className="mt-2 text-xs text-orange-800">
+                Click to review only these images
+              </p>
+            </button>
           </div>
         </section>
 
-        {/* Opportunities panel */}
-        <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+        <section
+          id="opportunities-panel"
+          className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm"
+        >
           <div className="flex flex-col justify-between gap-4 border-b border-slate-200 p-5 sm:p-6 md:flex-row md:items-center">
             <div>
-              <h2 className="text-xl font-bold">Opportunities</h2>
+              <h2 className="text-xl font-bold">
+                {hotlinkedOnly
+                  ? "Hotlinked Images Only"
+                  : "Opportunities"}
+              </h2>
 
               <p className="mt-1 text-sm text-slate-600">
                 Showing {filteredOpportunities.length} of{" "}
                 {opportunities.length} opportunities
+                {hotlinkedOnly
+                  ? " with externally hosted images."
+                  : "."}
               </p>
             </div>
 
-            <Link
-              href="/admin/add"
-              className="inline-flex items-center justify-center rounded-lg bg-blue-700 px-5 py-3 text-sm font-bold text-white hover:bg-blue-800"
-            >
-              + Add Opportunity
-            </Link>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => setHotlinkedOnly((current) => !current)}
+                className={`rounded-lg px-4 py-3 text-sm font-bold ${
+                  hotlinkedOnly
+                    ? "bg-orange-100 text-orange-900 hover:bg-orange-200"
+                    : "border border-orange-200 bg-orange-50 text-orange-800 hover:bg-orange-100"
+                }`}
+              >
+                {hotlinkedOnly
+                  ? "Show All Opportunities"
+                  : `Show Hotlinked Only (${hotlinkedCount})`}
+              </button>
+
+              <Link
+                href="/admin/add"
+                className="inline-flex items-center justify-center rounded-lg bg-blue-700 px-5 py-3 text-sm font-bold text-white hover:bg-blue-800"
+              >
+                + Add Opportunity
+              </Link>
+            </div>
           </div>
 
-          {/* Search and filter */}
+          {hotlinkedOnly && (
+            <div className="border-b border-orange-200 bg-orange-50 px-5 py-4 text-sm text-orange-900 sm:px-6">
+              <p className="font-bold">
+                You are viewing only opportunities with externally hosted image URLs.
+              </p>
+              <p className="mt-1">
+                Select Edit beside an opportunity to update its image.
+                This audit checks the URL host; it does not verify whether
+                an external image is currently loading.
+              </p>
+            </div>
+          )}
+
           <div className="flex flex-col gap-3 border-b border-slate-200 p-5 sm:flex-row sm:p-6">
             <input
               type="search"
@@ -584,7 +711,6 @@ export default function AdminDashboard() {
               className="rounded-lg border border-slate-300 bg-white px-4 py-3 text-sm outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100 sm:min-w-56"
             >
               <option value="All">All Categories</option>
-
               {categories.map((category) => (
                 <option key={category} value={category}>
                   {category}
@@ -598,26 +724,22 @@ export default function AdminDashboard() {
               disabled={loading}
               className="rounded-lg border border-slate-300 px-4 py-3 text-sm font-semibold hover:bg-slate-50 disabled:opacity-50"
             >
-              Refresh
+              {loading ? "Refreshing..." : "Refresh"}
             </button>
           </div>
 
-          {/* Loading */}
           {loading && (
             <div className="p-12 text-center text-sm text-slate-600">
               Loading opportunities...
             </div>
           )}
 
-          {/* Error */}
           {!loading && errorMessage && (
             <div className="m-5 rounded-lg border border-red-200 bg-red-50 p-5 text-sm text-red-800">
               <p className="font-semibold">
                 Could not load the dashboard.
               </p>
-
               <p className="mt-1">{errorMessage}</p>
-
               <button
                 type="button"
                 onClick={() => void fetchOpportunities()}
@@ -628,7 +750,6 @@ export default function AdminDashboard() {
             </div>
           )}
 
-          {/* Empty database */}
           {!loading &&
             !errorMessage &&
             opportunities.length === 0 && (
@@ -636,15 +757,12 @@ export default function AdminDashboard() {
                 <div className="mx-auto flex size-12 items-center justify-center rounded-full bg-blue-50 text-2xl font-bold text-blue-700">
                   +
                 </div>
-
                 <h3 className="mt-4 font-bold">
                   No opportunities yet
                 </h3>
-
                 <p className="mt-2 text-sm text-slate-600">
                   Start by adding your first opportunity.
                 </p>
-
                 <Link
                   href="/admin/add"
                   className="mt-5 inline-flex rounded-lg bg-blue-700 px-5 py-3 text-sm font-bold text-white hover:bg-blue-800"
@@ -654,57 +772,53 @@ export default function AdminDashboard() {
               </div>
             )}
 
-          {/* No search results */}
           {!loading &&
             !errorMessage &&
             opportunities.length > 0 &&
             filteredOpportunities.length === 0 && (
               <div className="p-12 text-center">
                 <p className="text-lg font-bold">
-                  No opportunities found
+                  {hotlinkedOnly
+                    ? "No hotlinked images found"
+                    : "No opportunities found"}
                 </p>
-
                 <p className="mt-2 text-sm text-slate-600">
-                  Try changing your search or category filter.
+                  {hotlinkedOnly
+                    ? "No external image URLs matched the audit rules. If you know some images are externally hosted, check their URL format and your storage configuration."
+                    : "Try changing your search or category filter."}
                 </p>
-
                 <button
                   type="button"
-                  onClick={() => {
-                    setSearchTerm("");
-                    setCategoryFilter("All");
-                  }}
+                  onClick={clearFilters}
                   className="mt-4 text-sm font-bold text-blue-700 underline"
                 >
-                  Clear filters
+                  Show all opportunities
                 </button>
               </div>
             )}
 
-          {/* Opportunities table */}
           {!loading &&
             !errorMessage &&
             filteredOpportunities.length > 0 && (
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[950px] border-collapse text-left text-sm">
+                <table className="w-full min-w-[1050px] border-collapse text-left text-sm">
                   <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-600">
                     <tr>
                       <th className="px-5 py-4 font-bold">
                         Opportunity
                       </th>
-
                       <th className="px-5 py-4 font-bold">
                         Category
                       </th>
-
+                      <th className="px-5 py-4 font-bold">
+                        Image Status
+                      </th>
                       <th className="px-5 py-4 font-bold">
                         Deadline
                       </th>
-
                       <th className="px-5 py-4 font-bold">
                         Featured
                       </th>
-
                       <th className="px-5 py-4 font-bold">
                         Actions
                       </th>
@@ -718,6 +832,10 @@ export default function AdminDashboard() {
 
                       const deadlineStatus =
                         getDeadlineStatus(opportunity.deadline);
+
+                      const hotlinked = isHotlinkedImage(
+                        opportunity.image_url
+                      );
 
                       return (
                         <tr
@@ -761,6 +879,31 @@ export default function AdminDashboard() {
                                 </span>
                               )}
                             </div>
+                          </td>
+
+                          <td className="px-5 py-5">
+                            {hotlinked ? (
+                              <div className="max-w-xs">
+                                <span className="inline-flex rounded-full bg-orange-100 px-2.5 py-1 text-xs font-bold text-orange-800">
+                                  Hotlinked
+                                </span>
+
+                                {opportunity.image_url && (
+                                  <a
+                                    href={opportunity.image_url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="mt-2 block max-w-xs break-all text-xs text-blue-700 underline"
+                                  >
+                                    View current image
+                                  </a>
+                                )}
+                              </div>
+                            ) : (
+                              <span className="inline-flex rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600">
+                                Not detected as hotlinked
+                              </span>
+                            )}
                           </td>
 
                           <td className="px-5 py-5">
@@ -821,9 +964,13 @@ export default function AdminDashboard() {
                             <div className="flex items-center gap-2">
                               <Link
                                 href={`/admin/edit/${opportunity.id}`}
-                                className="rounded-lg border border-blue-200 px-3 py-2 text-xs font-bold text-blue-700 hover:bg-blue-50"
+                                className={`rounded-lg border px-3 py-2 text-xs font-bold ${
+                                  hotlinked
+                                    ? "border-orange-300 bg-orange-50 text-orange-800 hover:bg-orange-100"
+                                    : "border-blue-200 text-blue-700 hover:bg-blue-50"
+                                }`}
                               >
-                                Edit
+                                {hotlinked ? "Edit Image" : "Edit"}
                               </Link>
 
                               <button
