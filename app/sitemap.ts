@@ -18,7 +18,7 @@ const staticPages = [
   "/about",
   "/contact",
   "/privacy-policy",
-  "/terms",
+  "/terms-and-conditions",
   "/disclaimer",
   "/cookie-policy",
 ];
@@ -36,17 +36,15 @@ const categoryRoutes: Record<string, string> = {
   fellowships: "fellowships",
   conference: "conferences",
   conferences: "conferences",
- "course & training": "courses-training",
+  "course & training": "courses-training",
   "courses & training": "courses-training",
   "course and training": "courses-training",
   "courses and training": "courses-training",
-  
   "phd & research": "phd-research",
   "phd and research": "phd-research",
 };
 
-function getCategoryRoute(category: unknown): string {
-  // Your category column may be an array in Supabase.
+function getCategoryRoute(category: unknown): string | null {
   const value = Array.isArray(category) ? category[0] : category;
 
   if (typeof value !== "string" || !value.trim()) {
@@ -55,15 +53,28 @@ function getCategoryRoute(category: unknown): string {
 
   const normalized = value.trim().toLowerCase();
 
+  if (
+    normalized === "competition" ||
+    normalized === "competitions" ||
+    normalized === "study abroad"
+  ) {
+    return null;
+  }
+
   return categoryRoutes[normalized] ?? "opportunities";
 }
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const pages: MetadataRoute.Sitemap = staticPages.map((path) => ({
-    url: `${baseUrl}${path}`,
-    changeFrequency: path === "" ? "daily" : "weekly",
-    priority: path === "" ? 1 : 0.7,
-  }));
+  const generatedAt = new Date();
+
+  const pages: MetadataRoute.Sitemap = staticPages.map(
+    (path): MetadataRoute.Sitemap[number] => ({
+      url: `${baseUrl}${path}`,
+      lastModified: generatedAt,
+      changeFrequency: path === "" ? "daily" : "weekly",
+      priority: path === "" ? 1 : 0.7,
+    })
+  );
 
   const { data, error } = await supabase
     .from("Opportunities")
@@ -76,22 +87,32 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     return pages;
   }
 
-  const opportunityPages: MetadataRoute.Sitemap = (data ?? [])
-    .filter((opportunity) => Boolean(opportunity.slug))
-    .map((opportunity) => {
+  const opportunityPages: MetadataRoute.Sitemap = (data ?? []).flatMap(
+    (opportunity): MetadataRoute.Sitemap => {
+      if (!opportunity.slug) {
+        return [];
+      }
+
       const category = getCategoryRoute(opportunity.category);
 
-      return {
-        url: `${baseUrl}/${category}/${encodeURIComponent(
-          opportunity.slug!
-        )}`,
-        lastModified: opportunity.created_at
-          ? new Date(opportunity.created_at)
-          : undefined,
-        changeFrequency: "weekly",
-        priority: 0.8,
-      };
-    });
+      if (!category) {
+        return [];
+      }
+
+      return [
+        {
+          url: `${baseUrl}/${category}/${encodeURIComponent(
+            opportunity.slug
+          )}`,
+          lastModified: opportunity.created_at
+            ? new Date(opportunity.created_at)
+            : undefined,
+          changeFrequency: "weekly",
+          priority: 0.8,
+        },
+      ];
+    }
+  );
 
   return [...pages, ...opportunityPages];
 }
