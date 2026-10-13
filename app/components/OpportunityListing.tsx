@@ -89,14 +89,8 @@ const CATEGORIES = [
 ];
 
 /**
- * Converts normal arrays and JSON-encoded/nested arrays into
- * a clean array of text values.
- *
- * Examples:
- * ["Postdoctoral"]                         -> ["Postdoctoral"]
- * ["Masters", "PhD"]                       -> ["Masters", "PhD"]
- * ["[\"Postdoctoral\"]"]                   -> ["Postdoctoral"]
- * ["[\"[\\\"Postdoctoral\\\"]\"]"]          -> ["Postdoctoral"]
+ * Converts normal arrays and JSON-encoded/nested arrays
+ * into a clean array of text values.
  */
 function normalizeArrayValue(value: unknown): string[] {
   const result: string[] = [];
@@ -121,7 +115,6 @@ function normalizeArrayValue(value: unknown): string[] {
       return;
     }
 
-    // Decode JSON-encoded strings and arrays when present.
     try {
       const parsed: unknown = JSON.parse(text);
 
@@ -135,7 +128,7 @@ function normalizeArrayValue(value: unknown): string[] {
         return;
       }
     } catch {
-      // This is ordinary text, not JSON. Keep it as it is.
+      // Keep ordinary text unchanged.
     }
 
     result.push(text);
@@ -143,7 +136,6 @@ function normalizeArrayValue(value: unknown): string[] {
 
   flatten(value);
 
-  // Remove duplicate values without changing their order.
   return Array.from(new Set(result));
 }
 
@@ -158,10 +150,6 @@ function normalise(value: unknown): string[] {
   );
 }
 
-/**
- * Normalises a search phrase so differences in capitalisation,
- * punctuation, spacing and "&"/"and" do not prevent matches.
- */
 function normalizeSearchText(value: unknown): string {
   return String(value ?? "")
     .normalize("NFKD")
@@ -196,10 +184,6 @@ function categoryMatches(
   );
 }
 
-/**
- * Use this function whenever displaying category, field,
- * study_level, or any other value that might contain nested JSON.
- */
 function displayValue(
   value?: string | string[] | null
 ): string {
@@ -308,7 +292,7 @@ function getCreatedTimestamp(
 
 /**
  * Uses the Nigerian calendar date to prevent timezone shifts.
- * The deadline remains valid throughout its listed date.
+ * A deadline remains valid throughout its listed date.
  */
 function getTodayInNigeria(): string {
   const parts = new Intl.DateTimeFormat("en-CA", {
@@ -374,14 +358,6 @@ export default function OpportunityListing({
   const [sortBy, setSortBy] = useState<SortOption>("newest");
   const [page, setPage] = useState(1);
 
-  /**
-   * Read the search query passed from the homepage.
-   *
-   * For example:
-   * /opportunities?search=fully%20funded%20PhD
-   *
-   * The input will automatically display "fully funded PhD".
-   */
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const query = params.get("search");
@@ -458,7 +434,7 @@ export default function OpportunityListing({
       const expired = isOpportunityExpired(item.deadline);
 
       // Hide expired opportunities during normal browsing.
-      // Allow them to appear when a search is active.
+      // Show them when the user searches.
       if (expired && !searching) {
         return false;
       }
@@ -484,8 +460,6 @@ export default function OpportunityListing({
           .join(" ")
       );
 
-      // All words must match, but they may appear in
-      // different parts of the listing.
       const matchesSearch =
         !searching ||
         searchTerms.every((word) =>
@@ -1004,44 +978,6 @@ export default function OpportunityListing({
           </>
         )}
       </section>
-
-      <footer className="bg-slate-950 px-5 py-8 text-center text-sm text-slate-300">
-        <Link
-          href="/"
-          className="font-bold text-white hover:text-emerald-300"
-        >
-          Opportunity Sphere
-        </Link>
-
-        <p className="mt-2">
-          Explore opportunities for your academic and professional journey.
-        </p>
-
-        <div className="mt-4 flex flex-wrap justify-center gap-4">
-          <Link href="/about" className="hover:text-white">
-            About
-          </Link>
-
-          <Link href="/contact" className="hover:text-white">
-            Contact
-          </Link>
-
-          <Link
-            href="/privacy-policy"
-            className="hover:text-white"
-          >
-            Privacy Policy
-          </Link>
-
-          <Link href="/terms" className="hover:text-white">
-            Terms
-          </Link>
-        </div>
-
-        <p className="mt-5 border-t border-white/10 pt-5 text-xs text-slate-400">
-          © 2026 Opportunity Sphere. All rights reserved.
-        </p>
-      </footer>
     </main>
   );
 }
