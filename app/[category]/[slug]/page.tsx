@@ -27,11 +27,8 @@ const allowedCategories = new Set([
   "fellowships",
   "conference",
   "conferences",
-  "competition",
-  "competitions",
   "course-training",
   "courses-training",
-  "study-abroad",
   "phd-research",
 ]);
 

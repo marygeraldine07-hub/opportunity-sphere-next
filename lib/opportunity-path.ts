@@ -52,7 +52,9 @@ function normaliseCategory(category: string): string {
 function getCategoryRoute(
   category: OpportunityPathInput["category"]
 ): string {
-  const normalized = normaliseCategory(getCategories(category)[0] ?? "");
+  const normalized = normaliseCategory(
+    getCategories(category)[0] ?? ""
+  );
 
   const routes: Record<string, string> = {
     scholarship: "scholarship",
@@ -73,15 +75,10 @@ function getCategoryRoute(
     conference: "conference",
     conferences: "conference",
 
-    competition: "competition",
-    competitions: "competition",
-
     "course training": "course-training",
     "courses training": "course-training",
     "course and training": "course-training",
     "courses and training": "course-training",
-
-    "study abroad": "study-abroad",
 
     "phd research": "phd-research",
     "phd and research": "phd-research",
@@ -93,7 +90,8 @@ function getCategoryRoute(
 export function getOpportunityPath(
   opportunity: OpportunityPathInput
 ): string {
-  const identifier = opportunity.slug?.trim() || String(opportunity.id);
+  const identifier =
+    opportunity.slug?.trim() || String(opportunity.id);
 
   return `/${getCategoryRoute(opportunity.category)}/${encodeURIComponent(
     identifier
