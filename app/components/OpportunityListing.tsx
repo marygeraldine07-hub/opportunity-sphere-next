@@ -3,6 +3,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 
 type Opportunity = {
@@ -23,277 +24,137 @@ type Opportunity = {
   description?: string | null;
 };
 
-type SortOption =
-  | "newest"
-  | "oldest"
-  | "deadline-soonest"
-  | "deadline-latest";
+type OpportunityListingProps = {
+  category?: string;
+  initialOpportunities?: Opportunity[];
+};
+
+type SortOption = "newest" | "oldest" | "deadline";
 
 const PAGE_SIZE = 12;
 
 const CATEGORIES = [
-  {
-    label: "Scholarships",
-    slug: "scholarships",
-    match: ["scholarship", "scholarships"],
-  },
-  {
-    label: "Jobs",
-    slug: "jobs",
-    match: ["job", "jobs", "employment"],
-  },
-  {
-    label: "Internships",
-    slug: "internships",
-    match: ["internship", "internships"],
-  },
-  {
-    label: "Grants",
-    slug: "grants",
-    match: ["grant", "grants"],
-  },
-  {
-    label: "Fellowships",
-    slug: "fellowships",
-    match: ["fellowship", "fellowships"],
-  },
-  {
-    label: "Conferences",
-    slug: "conferences",
-    match: ["conference", "conferences"],
-  },
+  { label: "Scholarships", value: "scholarship", href: "/scholarships" },
+  { label: "Jobs", value: "job", href: "/jobs" },
+  { label: "Internships", value: "internship", href: "/internships" },
+  { label: "Grants", value: "grant", href: "/grants" },
+  { label: "Fellowships", value: "fellowship", href: "/fellowships" },
+  { label: "Conferences", value: "conference", href: "/conferences" },
   {
     label: "Courses & Training",
-    slug: "courses-training",
-    match: [
-      "course & training",
-      "courses & training",
-      "course and training",
-      "courses and training",
-      "course",
-      "courses",
-      "training",
-    ],
+    value: "course-training",
+    href: "/courses-training",
   },
-  {
-    label: "PhD & Research",
-    slug: "phd-research",
-    match: [
-      "phd & research",
-      "phd and research",
-      "phd",
-      "ph.d",
-      "research",
-    ],
-  },
+  { label: "PhD & Research", value: "phd-research", href: "/phd-research" },
 ];
 
-/**
- * Converts normal arrays and JSON-encoded/nested arrays
- * into a clean array of text values.
- */
-function normalizeArrayValue(value: unknown): string[] {
-  const result: string[] = [];
-
-  function flatten(item: unknown, depth = 0): void {
-    if (depth > 15 || item == null) {
-      return;
-    }
-
-    if (Array.isArray(item)) {
-      item.forEach((entry) => flatten(entry, depth + 1));
-      return;
-    }
-
-    if (typeof item !== "string") {
-      return;
-    }
-
-    const text = item.trim();
-
-    if (!text) {
-      return;
-    }
-
-    try {
-      const parsed: unknown = JSON.parse(text);
-
-      if (Array.isArray(parsed)) {
-        flatten(parsed, depth + 1);
-        return;
-      }
-
-      if (typeof parsed === "string" && parsed !== text) {
-        flatten(parsed, depth + 1);
-        return;
-      }
-    } catch {
-      // Keep ordinary text unchanged.
-    }
-
-    result.push(text);
+function normalize(value: unknown): string {
+  if (Array.isArray(value)) {
+    return value.map(normalize).filter(Boolean).join(" ");
   }
 
-  flatten(value);
-
-  return Array.from(new Set(result));
-}
-
-function normalise(value: unknown): string[] {
-  return normalizeArrayValue(value).flatMap((item) =>
-    item
-      .split(",")
-      .map((part) =>
-        part.trim().toLowerCase().replace(/\s+/g, " ")
-      )
-      .filter(Boolean)
-  );
-}
-
-function normalizeSearchText(value: unknown): string {
   return String(value ?? "")
     .normalize("NFKD")
-    .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
-    .replace(/&/g, " and ")
+    .replace(/[\u0300-\u036f]/g, "")
     .replace(/[^a-z0-9]+/g, " ")
-    .trim()
-    .replace(/\s+/g, " ");
+    .trim();
+}
+
+function normalizeArrayValue(value: unknown): string[] {
+  if (Array.isArray(value)) {
+    return value.map((item) => String(item ?? "").trim()).filter(Boolean);
+  }
+
+  if (typeof value !== "string" || !value.trim()) {
+    return [];
+  }
+
+  const trimmed = value.trim();
+
+  if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
+    try {
+      const parsed: unknown = JSON.parse(trimmed);
+
+      if (Array.isArray(parsed)) {
+        return parsed
+          .map((item) => String(item ?? "").trim())
+          .filter(Boolean);
+      }
+    } catch {
+      // Treat invalid JSON as ordinary text.
+    }
+  }
+
+  return [trimmed];
+}
+
+function getCategoryValues(value: Opportunity["category"]): string[] {
+  return normalizeArrayValue(value).map(normalize).filter(Boolean);
 }
 
 function categoryMatches(
   opportunity: Opportunity,
   selectedCategory: string
 ): boolean {
-  if (selectedCategory === "all") {
+  const selected = normalize(selectedCategory);
+
+  if (!selected || selected === "all") {
     return true;
   }
 
-  const selected = CATEGORIES.find(
-    (item) => item.slug === selectedCategory
+  const categories = getCategoryValues(opportunity.category);
+
+  const aliases: Record<string, string[]> = {
+    scholarship: ["scholarship", "scholarships"],
+    scholarships: ["scholarship", "scholarships"],
+    job: ["job", "jobs", "employment"],
+    jobs: ["job", "jobs", "employment"],
+    internship: ["internship", "internships"],
+    internships: ["internship", "internships"],
+    grant: ["grant", "grants"],
+    grants: ["grant", "grants"],
+    fellowship: ["fellowship", "fellowships"],
+    fellowships: ["fellowship", "fellowships"],
+    conference: ["conference", "conferences"],
+    conferences: ["conference", "conferences"],
+    "course training": [
+      "course training",
+      "courses training",
+      "course",
+      "courses",
+      "training",
+    ],
+    "courses training": [
+      "course training",
+      "courses training",
+      "course",
+      "courses",
+      "training",
+    ],
+    "phd research": [
+      "phd research",
+      "phd",
+      "research",
+      "doctoral research",
+    ],
+  };
+
+  const accepted = aliases[selected] ?? [selected];
+
+  return categories.some((item) =>
+    accepted.some(
+      (candidate) => item === candidate || item.includes(candidate)
+    )
   );
-
-  if (!selected) {
-    return false;
-  }
-
-  const values = normalise(opportunity.category);
-
-  return values.some((value) =>
-    selected.match.some((match) => value === match)
-  );
 }
 
-function displayValue(
-  value?: string | string[] | null
-): string {
-  return normalizeArrayValue(value).join(", ");
-}
-
-function formatDeadline(deadline?: string | null): string {
-  if (!deadline) {
-    return "Check official website";
-  }
-
-  const match = deadline.match(/^(\d{4})-(\d{2})-(\d{2})/);
-
-  if (match) {
-    const [, year, month, day] = match;
-
-    const date = new Date(
-      Number(year),
-      Number(month) - 1,
-      Number(day)
-    );
-
-    if (Number.isNaN(date.getTime())) {
-      return deadline;
-    }
-
-    return date.toLocaleDateString("en-GB", {
-      day: "numeric",
-      month: "short",
-      year: "numeric",
-    });
-  }
-
-  const date = new Date(deadline);
-
-  if (Number.isNaN(date.getTime())) {
-    return deadline;
-  }
-
-  return date.toLocaleDateString("en-GB", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    timeZone: "Africa/Lagos",
-  });
-}
-
-function formatDateAdded(
-  createdAt?: string | null
-): string {
-  if (!createdAt) {
-    return "Date unavailable";
-  }
-
-  const date = new Date(createdAt);
-
-  if (Number.isNaN(date.getTime())) {
-    return "Date unavailable";
-  }
-
-  return date.toLocaleDateString("en-GB", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    timeZone: "Africa/Lagos",
-  });
-}
-
-function getOpportunityUrl(item: Opportunity): string {
+function getOpportunityUrl(opportunity: Opportunity): string {
   return `/opportunity/${encodeURIComponent(
-    item.slug || String(item.id)
+    opportunity.slug || String(opportunity.id)
   )}`;
 }
 
-function getDeadlineTimestamp(
-  deadline?: string | null
-): number | null {
-  if (!deadline) {
-    return null;
-  }
-
-  const match = deadline.match(/^(\d{4})-(\d{2})-(\d{2})/);
-
-  const timestamp = match
-    ? new Date(
-        Number(match[1]),
-        Number(match[2]) - 1,
-        Number(match[3])
-      ).getTime()
-    : new Date(deadline).getTime();
-
-  return Number.isFinite(timestamp) ? timestamp : null;
-}
-
-function getCreatedTimestamp(
-  createdAt?: string | null
-): number {
-  if (!createdAt) {
-    return 0;
-  }
-
-  const timestamp = new Date(createdAt).getTime();
-
-  return Number.isFinite(timestamp) ? timestamp : 0;
-}
-
-/**
- * Uses the Nigerian calendar date to prevent timezone shifts.
- * A deadline remains valid throughout its listed date.
- */
 function getTodayInNigeria(): string {
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Africa/Lagos",
@@ -302,75 +163,123 @@ function getTodayInNigeria(): string {
     day: "2-digit",
   }).formatToParts(new Date());
 
-  const year =
-    parts.find((part) => part.type === "year")?.value ?? "";
-  const month =
-    parts.find((part) => part.type === "month")?.value ?? "";
-  const day =
-    parts.find((part) => part.type === "day")?.value ?? "";
+  const year = parts.find((part) => part.type === "year")?.value ?? "";
+  const month = parts.find((part) => part.type === "month")?.value ?? "";
+  const day = parts.find((part) => part.type === "day")?.value ?? "";
 
   return `${year}-${month}-${day}`;
 }
 
-function isOpportunityExpired(
-  deadline?: string | null
-): boolean {
+function getDeadlineDate(deadline?: string | null): string | null {
   if (!deadline) {
-    return false;
+    return null;
   }
 
-  const match = deadline.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  const value = deadline.trim();
+
+  if (!value) {
+    return null;
+  }
+
+  const match = value.match(/^(\d{4})-(\d{2})-(\d{2})/);
 
   if (match) {
-    const deadlineDate = `${match[1]}-${match[2]}-${match[3]}`;
-    return deadlineDate < getTodayInNigeria();
+    return `${match[1]}-${match[2]}-${match[3]}`;
   }
 
-  const parsed = new Date(deadline);
+  const parsed = new Date(value);
 
   if (Number.isNaN(parsed.getTime())) {
+    return null;
+  }
+
+  return [
+    parsed.getFullYear(),
+    String(parsed.getMonth() + 1).padStart(2, "0"),
+    String(parsed.getDate()).padStart(2, "0"),
+  ].join("-");
+}
+
+function isExpired(opportunity: Opportunity, today: string): boolean {
+  if (!today) {
     return false;
   }
 
-  const deadlineDate = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Africa/Lagos",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(parsed);
+  const deadline = getDeadlineDate(opportunity.deadline);
 
-  return deadlineDate < getTodayInNigeria();
+  return deadline !== null && deadline < today;
 }
 
-type Props = {
-  category?: string;
-};
+function formatDeadline(deadline?: string | null): string {
+  if (!deadline) {
+    return "Not specified";
+  }
+
+  const deadlineDate = getDeadlineDate(deadline);
+
+  if (!deadlineDate) {
+    return deadline;
+  }
+
+  const [year, month, day] = deadlineDate.split("-").map(Number);
+  const parsed = new Date(year, month - 1, day, 12);
+
+  if (Number.isNaN(parsed.getTime())) {
+    return deadline;
+  }
+
+  return parsed.toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+}
 
 export default function OpportunityListing({
   category = "all",
-}: Props) {
-  const [opportunities, setOpportunities] = useState<Opportunity[]>([]);
-  const [loading, setLoading] = useState(true);
+  initialOpportunities,
+}: OpportunityListingProps) {
+  const pathname = usePathname();
+
+  const [opportunities, setOpportunities] = useState<Opportunity[]>(
+    initialOpportunities ?? []
+  );
+
+  const [loading, setLoading] = useState(
+    initialOpportunities === undefined
+  );
+
   const [error, setError] = useState("");
-  const [search, setSearch] = useState("");
-  const [country, setCountry] = useState("all");
-  const [funding, setFunding] = useState("all");
+  const [searchTerm, setSearchTerm] = useState("");
+  const [selectedCountry, setSelectedCountry] = useState("all");
+  const [selectedFunding, setSelectedFunding] = useState("all");
   const [sortBy, setSortBy] = useState<SortOption>("newest");
-  const [page, setPage] = useState(1);
+  const [currentPage, setCurrentPage] = useState(1);
+
+  // Calculate today's date after mounting, avoiding a current-time
+  // calculation during the initial prerender.
+  const [today, setToday] = useState("");
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const query = params.get("search");
-
-    if (query) {
-      setSearch(query);
-    }
+    setToday(getTodayInNigeria());
   }, []);
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    setSearchTerm(params.get("search") ?? "");
+  }, []);
+
+  useEffect(() => {
+    if (initialOpportunities !== undefined) {
+      setOpportunities(initialOpportunities);
+      setLoading(false);
+      setError("");
+      return;
+    }
+
     let cancelled = false;
 
-    async function loadOpportunities() {
+    async function fetchOpportunities() {
       setLoading(true);
       setError("");
 
@@ -387,595 +296,599 @@ export default function OpportunityListing({
       }
 
       if (queryError) {
-        console.error(
-          "Could not load opportunities:",
-          queryError
-        );
-
-        setError(
-          "We couldn't load opportunities right now. Please refresh the page and try again."
-        );
-
+        console.error("Error loading opportunities:", queryError);
+        setError("We couldn't load opportunities. Please try again.");
         setOpportunities([]);
-        setLoading(false);
-        return;
+      } else {
+        setOpportunities((data ?? []) as Opportunity[]);
       }
 
-      // Keep expired records so they can still be found by search.
-      setOpportunities((data ?? []) as Opportunity[]);
       setLoading(false);
     }
 
-    void loadOpportunities();
+    fetchOpportunities();
 
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [initialOpportunities, pathname]);
 
   const countries = useMemo(() => {
-    return Array.from(
-      new Set(
-        opportunities
-          .map((item) => item.country?.trim())
-          .filter(
-            (value): value is string => Boolean(value)
-          )
-      )
-    ).sort((a, b) => a.localeCompare(b));
+    const unique = new Set<string>();
+
+    opportunities.forEach((opportunity) => {
+      const country = opportunity.country?.trim();
+
+      if (country) {
+        unique.add(country);
+      }
+    });
+
+    return Array.from(unique).sort((a, b) => a.localeCompare(b));
   }, [opportunities]);
 
-  const filtered = useMemo(() => {
-    const term = normalizeSearchText(search);
-    const searchTerms = term ? term.split(" ") : [];
-    const searching = searchTerms.length > 0;
+  const filteredOpportunities = useMemo(() => {
+    const normalizedSearch = normalize(searchTerm);
+    const searchWords = normalizedSearch.split(/\s+/).filter(Boolean);
 
-    return opportunities.filter((item) => {
-      const expired = isOpportunityExpired(item.deadline);
-
-      // Hide expired opportunities during normal browsing.
-      // Show them when the user searches.
-      if (expired && !searching) {
+    return opportunities.filter((opportunity) => {
+      if (!categoryMatches(opportunity, category)) {
         return false;
       }
 
-      const matchesSelectedCategory = categoryMatches(
-        item,
-        category
-      );
+      const expired = isExpired(opportunity, today);
 
-      const searchable = normalizeSearchText(
-        [
-          item.title,
-          item.organization,
-          item.country,
-          displayValue(item.category),
-          displayValue(item.field),
-          displayValue(item.study_level),
-          item.funding,
-          item.description,
-          item.deadline,
-        ]
-          .filter(Boolean)
-          .join(" ")
-      );
-
-      const matchesSearch =
-        !searching ||
-        searchTerms.every((word) =>
-          searchable.includes(word)
-        );
-
-      const matchesCountry =
-        country === "all" ||
-        item.country?.trim() === country;
-
-      const matchesFunding =
-        funding === "all" ||
-        item.funding?.trim().toLowerCase() ===
-          funding.toLowerCase();
-
-      return (
-        matchesSelectedCategory &&
-        matchesSearch &&
-        matchesCountry &&
-        matchesFunding
-      );
-    });
-  }, [opportunities, category, search, country, funding]);
-
-  const sorted = useMemo(() => {
-    const result = [...filtered];
-
-    result.sort((a, b) => {
-      if (sortBy === "oldest") {
-        return (
-          getCreatedTimestamp(a.created_at) -
-          getCreatedTimestamp(b.created_at)
-        );
+      // Keep expired records searchable, but hide them from normal browsing.
+      if (expired && !normalizedSearch) {
+        return false;
       }
 
       if (
-        sortBy === "deadline-soonest" ||
-        sortBy === "deadline-latest"
+        selectedCountry !== "all" &&
+        opportunity.country?.trim() !== selectedCountry
       ) {
-        const aDeadline = getDeadlineTimestamp(a.deadline);
-        const bDeadline = getDeadlineTimestamp(b.deadline);
-
-        if (aDeadline === null && bDeadline !== null) {
-          return 1;
-        }
-
-        if (aDeadline !== null && bDeadline === null) {
-          return -1;
-        }
-
-        if (aDeadline === null && bDeadline === null) {
-          return (
-            getCreatedTimestamp(b.created_at) -
-            getCreatedTimestamp(a.created_at)
-          );
-        }
-
-        if (aDeadline === bDeadline) {
-          return (
-            getCreatedTimestamp(b.created_at) -
-            getCreatedTimestamp(a.created_at)
-          );
-        }
-
-        if (sortBy === "deadline-soonest") {
-          return aDeadline! - bDeadline!;
-        }
-
-        return bDeadline! - aDeadline!;
+        return false;
       }
 
-      return (
-        getCreatedTimestamp(b.created_at) -
-        getCreatedTimestamp(a.created_at)
-      );
+      if (
+        selectedFunding !== "all" &&
+        normalize(opportunity.funding) !== normalize(selectedFunding)
+      ) {
+        return false;
+      }
+
+      if (normalizedSearch) {
+        const searchableText = normalize(
+          [
+            opportunity.title,
+            opportunity.organization,
+            opportunity.country,
+            opportunity.category,
+            opportunity.field,
+            opportunity.study_level,
+            opportunity.funding,
+            opportunity.description,
+            opportunity.deadline,
+          ]
+            .filter(Boolean)
+            .join(" ")
+        );
+
+        if (!searchWords.every((word) => searchableText.includes(word))) {
+          return false;
+        }
+      }
+
+      return true;
     });
+  }, [
+    opportunities,
+    category,
+    today,
+    searchTerm,
+    selectedCountry,
+    selectedFunding,
+  ]);
+
+  const sortedOpportunities = useMemo(() => {
+    const result = [...filteredOpportunities];
+
+    if (sortBy === "oldest") {
+      result.sort((a, b) => {
+        const dateA = a.created_at
+          ? new Date(a.created_at).getTime()
+          : 0;
+        const dateB = b.created_at
+          ? new Date(b.created_at).getTime()
+          : 0;
+
+        return dateA - dateB;
+      });
+    } else if (sortBy === "deadline") {
+      result.sort((a, b) => {
+        const deadlineA = getDeadlineDate(a.deadline) ?? "9999-12-31";
+        const deadlineB = getDeadlineDate(b.deadline) ?? "9999-12-31";
+
+        return deadlineA.localeCompare(deadlineB);
+      });
+    } else {
+      result.sort((a, b) => {
+        const dateA = a.created_at
+          ? new Date(a.created_at).getTime()
+          : 0;
+        const dateB = b.created_at
+          ? new Date(b.created_at).getTime()
+          : 0;
+
+        return dateB - dateA;
+      });
+    }
 
     return result;
-  }, [filtered, sortBy]);
-
-  useEffect(() => {
-    setPage(1);
-  }, [category, search, country, funding, sortBy]);
+  }, [filteredOpportunities, sortBy]);
 
   const totalPages = Math.max(
     1,
-    Math.ceil(sorted.length / PAGE_SIZE)
+    Math.ceil(sortedOpportunities.length / PAGE_SIZE)
   );
 
-  const currentPage = Math.min(page, totalPages);
+  const visibleOpportunities = useMemo(() => {
+    const startIndex = (currentPage - 1) * PAGE_SIZE;
 
-  const visible = sorted.slice(
-    (currentPage - 1) * PAGE_SIZE,
-    currentPage * PAGE_SIZE
-  );
+    return sortedOpportunities.slice(
+      startIndex,
+      startIndex + PAGE_SIZE
+    );
+  }, [sortedOpportunities, currentPage]);
 
-  const selectedCategory = CATEGORIES.find(
-    (item) => item.slug === category
-  );
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchTerm, selectedCountry, selectedFunding, sortBy, category]);
 
-  const heading =
-    category === "all"
-      ? "Explore All Opportunities"
-      : selectedCategory?.label ?? "Explore Opportunities";
+  function clearFilters() {
+    setSearchTerm("");
+    setSelectedCountry("all");
+    setSelectedFunding("all");
+    setSortBy("newest");
+    setCurrentPage(1);
 
-  const isSearching = normalizeSearchText(search).length > 0;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("search");
+    window.history.replaceState({}, "", url.toString());
+  }
 
   return (
-    <main className="min-h-screen bg-slate-50 text-slate-900">
-      <section className="bg-gradient-to-br from-emerald-950 via-emerald-900 to-teal-800 text-white">
-        <div className="mx-auto max-w-7xl px-5 py-12 sm:px-8 sm:py-16">
-          <Link
-            href="/"
-            className="text-sm font-semibold text-emerald-200 hover:text-white"
-          >
-            ← Opportunity Sphere
-          </Link>
-
-          <p className="mt-7 text-sm font-bold uppercase tracking-[0.2em] text-emerald-200">
-            Find your next opportunity
+    <main className="min-h-screen bg-gray-50">
+      <section className="mx-auto w-full max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+        <div className="mb-8">
+          <p className="mb-2 text-sm font-semibold uppercase tracking-wider text-blue-700">
+            Opportunity Sphere
           </p>
 
-          <h1 className="mt-3 text-3xl font-extrabold tracking-tight sm:text-5xl">
-            {heading}
+          <h1 className="text-3xl font-bold tracking-tight text-gray-900 sm:text-4xl">
+            Explore Opportunities
           </h1>
 
-          <p className="mt-4 max-w-2xl text-base leading-7 text-emerald-50 sm:text-lg">
-            Discover opportunities for your education,
-            career, research and professional development.
-            Explore the details and check the official
-            application requirements before applying.
+          <p className="mt-3 max-w-3xl text-base leading-7 text-gray-600">
+            Discover scholarships, jobs, internships, grants, fellowships,
+            conferences, training programmes, and research opportunities.
           </p>
-
-          <div className="mt-7 flex flex-wrap gap-3">
-            <Link
-              href="/opportunities"
-              className="rounded-full bg-white px-5 py-2.5 text-sm font-bold text-emerald-950 hover:bg-emerald-50"
-            >
-              All opportunities
-            </Link>
-
-            <Link
-              href="/"
-              className="rounded-full border border-white/40 px-5 py-2.5 text-sm font-bold text-white hover:bg-white/10"
-            >
-              Back to homepage
-            </Link>
-          </div>
-        </div>
-      </section>
-
-      <section className="mx-auto max-w-7xl px-5 py-10 sm:px-8">
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="sm:col-span-2 lg:col-span-2">
-            <label
-              htmlFor="opportunity-search"
-              className="mb-2 block text-sm font-semibold"
-            >
-              Search opportunities
-            </label>
-
-            <input
-              id="opportunity-search"
-              type="search"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Try a subject, organisation or keyword"
-              className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 outline-none focus:border-emerald-700 focus:ring-2 focus:ring-emerald-100"
-            />
-
-            {isSearching && (
-              <p className="mt-2 text-xs text-slate-500">
-                Search includes expired opportunities. Check
-                the status before applying.
-              </p>
-            )}
-          </div>
-
-          <div>
-            <label
-              htmlFor="country-filter"
-              className="mb-2 block text-sm font-semibold"
-            >
-              Country
-            </label>
-
-            <select
-              id="country-filter"
-              value={country}
-              onChange={(event) => setCountry(event.target.value)}
-              className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3"
-            >
-              <option value="all">All countries</option>
-
-              {countries.map((item) => (
-                <option key={item} value={item}>
-                  {item}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label
-              htmlFor="funding-filter"
-              className="mb-2 block text-sm font-semibold"
-            >
-              Funding
-            </label>
-
-            <select
-              id="funding-filter"
-              value={funding}
-              onChange={(event) => setFunding(event.target.value)}
-              className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3"
-            >
-              <option value="all">All funding types</option>
-              <option value="Fully Funded">Fully Funded</option>
-              <option value="Partially Funded">
-                Partially Funded
-              </option>
-              <option value="Paid">Paid</option>
-              <option value="Unfunded">Unfunded</option>
-            </select>
-          </div>
         </div>
 
-        <div className="mt-5 max-w-sm">
-          <label
-            htmlFor="opportunity-sort"
-            className="mb-2 block text-sm font-semibold text-slate-800"
+        <nav
+          aria-label="Opportunity categories"
+          className="mb-7 flex flex-wrap gap-2"
+        >
+          <Link
+            href="/opportunities"
+            className={`rounded-full border px-4 py-2 text-sm font-medium transition ${
+              category === "all"
+                ? "border-blue-700 bg-blue-700 text-white"
+                : "border-gray-200 bg-white text-gray-700 hover:border-blue-400 hover:text-blue-700"
+            }`}
           >
-            Sort opportunities by
-          </label>
+            All opportunities
+          </Link>
 
-          <select
-            id="opportunity-sort"
-            value={sortBy}
-            onChange={(event) =>
-              setSortBy(event.target.value as SortOption)
-            }
-            className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm outline-none focus:border-emerald-700 focus:ring-2 focus:ring-emerald-100"
-          >
-            <option value="newest">Newest first</option>
-            <option value="oldest">Oldest first</option>
-            <option value="deadline-soonest">
-              Deadline: soonest first
-            </option>
-            <option value="deadline-latest">
-              Deadline: latest first
-            </option>
-          </select>
-        </div>
-
-        <div className="mt-6 flex flex-wrap gap-2">
           {CATEGORIES.map((item) => (
             <Link
-              key={item.slug}
-              href={`/${item.slug}`}
-              className={`rounded-full border px-4 py-2 text-sm font-semibold transition ${
-                category === item.slug
-                  ? "border-emerald-800 bg-emerald-800 text-white"
-                  : "border-slate-300 bg-white text-slate-700 hover:border-emerald-700 hover:text-emerald-800"
-              }`}
+              key={item.value}
+              href={item.href}
+              className="rounded-full border border-gray-200 bg-white px-4 py-2 text-sm font-medium text-gray-700 transition hover:border-blue-400 hover:text-blue-700"
             >
               {item.label}
             </Link>
           ))}
-        </div>
+        </nav>
 
-        <div className="mt-8 flex items-center justify-between gap-4">
-          <div>
-            <h2 className="text-xl font-bold sm:text-2xl">
-              {heading}
-            </h2>
+        <div className="mb-6 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-5">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
+            <div className="lg:col-span-2">
+              <label
+                htmlFor="opportunity-search"
+                className="mb-2 block text-sm font-medium text-gray-700"
+              >
+                Search opportunities
+              </label>
 
-            <p className="mt-1 text-sm text-slate-600">
-              {loading
-                ? "Loading opportunities..."
-                : `${sorted.length} ${
-                    sorted.length === 1
-                      ? "opportunity"
-                      : "opportunities"
-                  } found`}
-            </p>
-          </div>
-        </div>
-
-        {loading && (
-          <div className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-            {[1, 2, 3, 4, 5, 6].map((item) => (
-              <div
-                key={item}
-                className="h-64 animate-pulse rounded-2xl border border-slate-200 bg-white"
+              <input
+                id="opportunity-search"
+                type="search"
+                value={searchTerm}
+                onChange={(event) => setSearchTerm(event.target.value)}
+                placeholder="Search title, organisation, field..."
+                className="w-full rounded-lg border border-gray-300 px-4 py-3 text-sm text-gray-900 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
               />
-            ))}
-          </div>
-        )}
+            </div>
 
-        {!loading && error && (
-          <div className="mt-8 rounded-2xl border border-red-200 bg-red-50 p-6 text-red-800">
-            <p className="font-semibold">{error}</p>
+            <div>
+              <label
+                htmlFor="country-filter"
+                className="mb-2 block text-sm font-medium text-gray-700"
+              >
+                Country
+              </label>
+
+              <select
+                id="country-filter"
+                value={selectedCountry}
+                onChange={(event) => setSelectedCountry(event.target.value)}
+                className="w-full rounded-lg border border-gray-300 bg-white px-3 py-3 text-sm text-gray-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+              >
+                <option value="all">All countries</option>
+                {countries.map((country) => (
+                  <option key={country} value={country}>
+                    {country}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label
+                htmlFor="funding-filter"
+                className="mb-2 block text-sm font-medium text-gray-700"
+              >
+                Funding
+              </label>
+
+              <select
+                id="funding-filter"
+                value={selectedFunding}
+                onChange={(event) => setSelectedFunding(event.target.value)}
+                className="w-full rounded-lg border border-gray-300 bg-white px-3 py-3 text-sm text-gray-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+              >
+                <option value="all">All funding types</option>
+                <option value="Fully Funded">Fully Funded</option>
+                <option value="Partially Funded">Partially Funded</option>
+                <option value="Paid">Paid</option>
+                <option value="Unfunded">Unfunded</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="mt-4 flex flex-col gap-3 border-t border-gray-100 pt-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-center gap-2">
+              <label
+                htmlFor="sort-opportunities"
+                className="shrink-0 text-sm text-gray-600"
+              >
+                Sort by
+              </label>
+
+              <select
+                id="sort-opportunities"
+                value={sortBy}
+                onChange={(event) =>
+                  setSortBy(event.target.value as SortOption)
+                }
+                className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700 outline-none focus:border-blue-500"
+              >
+                <option value="newest">Newest first</option>
+                <option value="oldest">Oldest first</option>
+                <option value="deadline">Closing soonest</option>
+              </select>
+            </div>
 
             <button
+              type="button"
+              onClick={clearFilters}
+              className="self-start text-sm font-semibold text-blue-700 hover:text-blue-900 sm:self-auto"
+            >
+              Clear filters
+            </button>
+          </div>
+        </div>
+
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+          <p className="text-sm text-gray-600" aria-live="polite">
+            {loading
+              ? "Loading opportunities..."
+              : `${sortedOpportunities.length} ${
+                  sortedOpportunities.length === 1
+                    ? "opportunity"
+                    : "opportunities"
+                } found`}
+          </p>
+
+          {!loading && sortedOpportunities.length > 0 && (
+            <p className="text-sm text-gray-500">
+              Page {currentPage} of {totalPages}
+            </p>
+          )}
+        </div>
+
+        {error && (
+          <div
+            role="alert"
+            className="mb-6 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800"
+          >
+            <p>{error}</p>
+            <button
+              type="button"
               onClick={() => window.location.reload()}
-              className="mt-3 rounded-lg bg-red-800 px-4 py-2 text-sm font-semibold text-white"
+              className="mt-2 font-semibold underline"
             >
               Try again
             </button>
           </div>
         )}
 
-        {!loading && !error && sorted.length === 0 && (
-          <div className="mt-8 rounded-2xl border border-slate-200 bg-white px-6 py-14 text-center">
-            <h3 className="text-xl font-bold">
-              No matching opportunities found
-            </h3>
+        {loading ? (
+          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {Array.from({ length: 6 }).map((_, index) => (
+              <div
+                key={index}
+                className="overflow-hidden rounded-2xl border border-gray-200 bg-white"
+              >
+                <div className="h-44 animate-pulse bg-gray-200" />
+                <div className="space-y-3 p-5">
+                  <div className="h-4 w-1/3 animate-pulse rounded bg-gray-200" />
+                  <div className="h-6 w-full animate-pulse rounded bg-gray-200" />
+                  <div className="h-4 w-2/3 animate-pulse rounded bg-gray-200" />
+                  <div className="h-4 w-full animate-pulse rounded bg-gray-100" />
+                  <div className="h-10 w-full animate-pulse rounded bg-gray-200" />
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : visibleOpportunities.length > 0 ? (
+          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {visibleOpportunities.map((opportunity) => {
+              const expired = isExpired(opportunity, today);
+              const categoryNames = normalizeArrayValue(opportunity.category);
+              const studyLevels = normalizeArrayValue(opportunity.study_level);
+              const fields = normalizeArrayValue(opportunity.field);
 
-            <p className="mx-auto mt-2 max-w-lg text-slate-600">
-              Try another keyword or change your filters.
-              New opportunities may be added over time.
+              return (
+                <article
+                  key={opportunity.id}
+                  className="group flex h-full flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm transition duration-200 hover:-translate-y-1 hover:shadow-md"
+                >
+                  {opportunity.image_url ? (
+                    <Link
+                      href={getOpportunityUrl(opportunity)}
+                      className="block overflow-hidden bg-gray-100"
+                      aria-label={`View ${opportunity.title}`}
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={opportunity.image_url}
+                        alt=""
+                        loading="lazy"
+                        decoding="async"
+                        className="h-48 w-full object-cover transition duration-300 group-hover:scale-[1.02]"
+                      />
+                    </Link>
+                  ) : (
+                    <div className="flex h-36 items-center justify-center bg-gradient-to-br from-blue-50 to-indigo-100">
+                      <span className="text-4xl" aria-hidden="true">
+                        🎓
+                      </span>
+                    </div>
+                  )}
+
+                  <div className="flex flex-1 flex-col p-5">
+                    <div className="mb-3 flex flex-wrap items-center gap-2">
+                      {categoryNames.slice(0, 2).map((name) => (
+                        <span
+                          key={name}
+                          className="rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700"
+                        >
+                          {name}
+                        </span>
+                      ))}
+
+                      {opportunity.featured && (
+                        <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-700">
+                          Featured
+                        </span>
+                      )}
+
+                      {expired && (
+                        <span className="rounded-full bg-gray-100 px-3 py-1 text-xs font-semibold text-gray-600">
+                          Closed
+                        </span>
+                      )}
+                    </div>
+
+                    <h2 className="text-lg font-bold leading-6 text-gray-900">
+                      <Link
+                        href={getOpportunityUrl(opportunity)}
+                        className="transition hover:text-blue-700"
+                      >
+                        {opportunity.title}
+                      </Link>
+                    </h2>
+
+                    {opportunity.organization && (
+                      <p className="mt-2 text-sm font-medium text-gray-600">
+                        {opportunity.organization}
+                      </p>
+                    )}
+
+                    {opportunity.description && (
+                      <p className="mt-3 line-clamp-3 text-sm leading-6 text-gray-600">
+                        {opportunity.description}
+                      </p>
+                    )}
+
+                    <dl className="mt-4 space-y-2 border-t border-gray-100 pt-4 text-sm">
+                      {opportunity.country && (
+                        <div className="flex gap-2">
+                          <dt className="shrink-0 text-gray-500">
+                            Location:
+                          </dt>
+                          <dd className="font-medium text-gray-800">
+                            {opportunity.country}
+                          </dd>
+                        </div>
+                      )}
+
+                      {opportunity.funding && (
+                        <div className="flex gap-2">
+                          <dt className="shrink-0 text-gray-500">
+                            Funding:
+                          </dt>
+                          <dd className="font-medium text-gray-800">
+                            {opportunity.funding}
+                          </dd>
+                        </div>
+                      )}
+
+                      {opportunity.deadline && (
+                        <div className="flex gap-2">
+                          <dt className="shrink-0 text-gray-500">
+                            Deadline:
+                          </dt>
+                          <dd
+                            className={`font-medium ${
+                              expired ? "text-gray-500" : "text-gray-800"
+                            }`}
+                          >
+                            {formatDeadline(opportunity.deadline)}
+                          </dd>
+                        </div>
+                      )}
+
+                      {studyLevels.length > 0 && (
+                        <div className="flex gap-2">
+                          <dt className="shrink-0 text-gray-500">
+                            Study level:
+                          </dt>
+                          <dd className="text-gray-800">
+                            {studyLevels.join(", ")}
+                          </dd>
+                        </div>
+                      )}
+
+                      {fields.length > 0 && (
+                        <div className="flex gap-2">
+                          <dt className="shrink-0 text-gray-500">
+                            Field:
+                          </dt>
+                          <dd className="text-gray-800">
+                            {fields.slice(0, 3).join(", ")}
+                          </dd>
+                        </div>
+                      )}
+                    </dl>
+
+                    <div className="mt-auto pt-5">
+                      <Link
+                        href={getOpportunityUrl(opportunity)}
+                        className="inline-flex w-full items-center justify-center rounded-lg bg-blue-700 px-4 py-3 text-sm font-semibold text-white transition hover:bg-blue-800"
+                      >
+                        View opportunity
+                        <span className="ml-2" aria-hidden="true">
+                          →
+                        </span>
+                      </Link>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="rounded-2xl border border-gray-200 bg-white px-5 py-14 text-center">
+            <p className="text-4xl" aria-hidden="true">
+              🔎
             </p>
-
+            <h2 className="mt-4 text-xl font-bold text-gray-900">
+              No opportunities found
+            </h2>
+            <p className="mx-auto mt-2 max-w-lg text-sm leading-6 text-gray-600">
+              Try changing your search words or filters to find more
+              opportunities.
+            </p>
             <button
-              onClick={() => {
-                setSearch("");
-                setCountry("all");
-                setFunding("all");
-                setSortBy("newest");
-              }}
-              className="mt-5 rounded-xl bg-emerald-800 px-5 py-3 font-bold text-white hover:bg-emerald-900"
+              type="button"
+              onClick={clearFilters}
+              className="mt-5 rounded-lg bg-blue-700 px-5 py-3 text-sm font-semibold text-white hover:bg-blue-800"
             >
               Clear filters
             </button>
           </div>
         )}
 
-        {!loading && !error && visible.length > 0 && (
-          <>
-            <div className="mt-6 grid items-stretch gap-5 sm:grid-cols-2 lg:grid-cols-3">
-              {visible.map((item) => {
-                const opportunityUrl = getOpportunityUrl(item);
-                const expired = isOpportunityExpired(item.deadline);
-                const studyLevel = displayValue(item.study_level);
-                const categoryValue = displayValue(item.category);
-
-                return (
-                  <article
-                    key={String(item.id)}
-                    className="group flex h-full flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition hover:-translate-y-1 hover:border-emerald-300 hover:shadow-lg"
-                  >
-                    <Link
-                      href={opportunityUrl}
-                      aria-label={`View details for ${item.title}`}
-                      className="flex h-full flex-1 flex-col rounded-2xl outline-none focus-visible:ring-4 focus-visible:ring-inset focus-visible:ring-emerald-500"
-                    >
-                      {item.image_url ? (
-                        <div className="relative h-44 overflow-hidden bg-slate-100">
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={item.image_url}
-                            alt=""
-                            loading="lazy"
-                            className={`h-full w-full object-cover transition duration-300 group-hover:scale-105 ${
-                              expired ? "opacity-75" : ""
-                            }`}
-                          />
-
-                          {expired && (
-                            <span className="absolute left-3 top-3 rounded-full bg-red-700 px-3 py-1.5 text-xs font-bold text-white shadow">
-                              Application Closed
-                            </span>
-                          )}
-                        </div>
-                      ) : (
-                        <div className="relative flex h-28 items-end bg-gradient-to-br from-emerald-100 to-teal-50 p-5">
-                          <span className="text-sm font-bold uppercase tracking-wide text-emerald-900">
-                            {categoryValue || "Opportunity"}
-                          </span>
-
-                          {expired && (
-                            <span className="absolute right-3 top-3 rounded-full bg-red-700 px-3 py-1.5 text-xs font-bold text-white">
-                              Application Closed
-                            </span>
-                          )}
-                        </div>
-                      )}
-
-                      <div className="flex flex-1 flex-col p-5">
-                        <div className="flex flex-wrap gap-2">
-                          {categoryValue && (
-                            <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-800">
-                              {categoryValue}
-                            </span>
-                          )}
-
-                          {item.featured && (
-                            <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-bold text-amber-800">
-                              Featured
-                            </span>
-                          )}
-                        </div>
-
-                        <h3 className="mt-4 text-lg font-bold leading-7 text-slate-900 group-hover:text-emerald-800">
-                          {item.title}
-                        </h3>
-
-                        {item.organization && (
-                          <p className="mt-2 text-sm font-medium text-slate-600">
-                            {item.organization}
-                          </p>
-                        )}
-
-                        <div className="mt-4 space-y-2 text-sm text-slate-600">
-                          <p className="flex items-start gap-2">
-                            <span aria-hidden="true">📅</span>
-                            <span>
-                              <span className="font-semibold text-slate-800">
-                                Date added:
-                              </span>{" "}
-                              {formatDateAdded(item.created_at)}
-                            </span>
-                          </p>
-
-                          {item.country && (
-                            <p>
-                              <span className="font-semibold text-slate-800">
-                                Location:
-                              </span>{" "}
-                              {item.country}
-                            </p>
-                          )}
-
-                          {item.funding && (
-                            <p>
-                              <span className="font-semibold text-slate-800">
-                                Funding:
-                              </span>{" "}
-                              {item.funding}
-                            </p>
-                          )}
-
-                          {studyLevel && (
-                            <p>
-                              <span className="font-semibold text-slate-800">
-                                Study level:
-                              </span>{" "}
-                              {studyLevel}
-                            </p>
-                          )}
-
-                          <p>
-                            <span className="font-semibold text-slate-800">
-                              Deadline:
-                            </span>{" "}
-                            {formatDeadline(item.deadline)}
-                          </p>
-
-                          {expired && (
-                            <p className="font-bold text-red-700">
-                              Application Closed
-                            </p>
-                          )}
-                        </div>
-
-                        <div className="mt-auto pt-6">
-                          <span className="inline-flex w-full items-center justify-center rounded-xl bg-emerald-800 px-4 py-3 text-sm font-bold text-white transition group-hover:bg-emerald-900">
-                            View details →
-                          </span>
-                        </div>
-                      </div>
-                    </Link>
-                  </article>
-                );
-              })}
-            </div>
-
-            <nav
-              aria-label="Opportunity pages"
-              className="mt-10 flex flex-wrap items-center justify-center gap-3"
+        {!loading && totalPages > 1 && (
+          <nav
+            aria-label="Pagination"
+            className="mt-9 flex flex-wrap items-center justify-center gap-2"
+          >
+            <button
+              type="button"
+              onClick={() =>
+                setCurrentPage((page) => Math.max(1, page - 1))
+              }
+              disabled={currentPage === 1}
+              className="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40"
             >
-              <button
-                onClick={() => {
-                  setPage((current) => Math.max(1, current - 1));
-                  window.scrollTo({
-                    top: 0,
-                    behavior: "smooth",
-                  });
-                }}
-                disabled={currentPage === 1}
-                className="rounded-xl border border-slate-300 bg-white px-4 py-2 font-semibold disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                Previous
-              </button>
+              Previous
+            </button>
 
-              <span className="px-3 py-2 text-sm font-medium text-slate-600">
-                Page {currentPage} of {totalPages}
-              </span>
+            {Array.from({ length: totalPages }, (_, index) => index + 1)
+              .filter(
+                (page) =>
+                  page === 1 ||
+                  page === totalPages ||
+                  Math.abs(page - currentPage) <= 2
+              )
+              .map((page, index, pages) => (
+                <span key={page} className="contents">
+                  {index > 0 && page - pages[index - 1] > 1 && (
+                    <span className="px-1 text-gray-400" aria-hidden="true">
+                      …
+                    </span>
+                  )}
 
-              <button
-                onClick={() => {
-                  setPage((current) =>
-                    Math.min(totalPages, current + 1)
-                  );
-                  window.scrollTo({
-                    top: 0,
-                    behavior: "smooth",
-                  });
-                }}
-                disabled={currentPage === totalPages}
-                className="rounded-xl border border-slate-300 bg-white px-4 py-2 font-semibold disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                Next
-              </button>
-            </nav>
-          </>
+                  <button
+                    type="button"
+                    onClick={() => setCurrentPage(page)}
+                    aria-current={currentPage === page ? "page" : undefined}
+                    className={`min-w-10 rounded-lg border px-3 py-2 text-sm font-medium ${
+                      currentPage === page
+                        ? "border-blue-700 bg-blue-700 text-white"
+                        : "border-gray-300 bg-white text-gray-700 hover:bg-gray-50"
+                    }`}
+                  >
+                    {page}
+                  </button>
+                </span>
+              ))}
+
+            <button
+              type="button"
+              onClick={() =>
+                setCurrentPage((page) => Math.min(totalPages, page + 1))
+              }
+              disabled={currentPage === totalPages}
+              className="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              Next
+            </button>
+          </nav>
         )}
       </section>
     </main>
