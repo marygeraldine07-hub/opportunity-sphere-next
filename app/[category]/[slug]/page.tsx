@@ -1,8 +1,11 @@
+
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import OpportunityDetailsPage, {
   generateMetadata as generateOpportunityMetadata,
 } from "../../opportunity/[id]/page";
+
+export const instant = false;
 
 type PageProps = {
   params: Promise<{
