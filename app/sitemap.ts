@@ -13,14 +13,12 @@ const staticPages = [
   "/grants",
   "/fellowships",
   "/conferences",
-  "/competitions",
   "/courses-training",
-  "/study-abroad",
   "/phd-research",
   "/about",
   "/contact",
   "/privacy-policy",
-  "/terms-and-conditions",
+  "/terms",
   "/disclaimer",
   "/cookie-policy",
 ];
@@ -38,18 +36,17 @@ const categoryRoutes: Record<string, string> = {
   fellowships: "fellowships",
   conference: "conferences",
   conferences: "conferences",
-  competition: "competitions",
-  competitions: "competitions",
-  "course & training": "courses-training",
+ "course & training": "courses-training",
   "courses & training": "courses-training",
   "course and training": "courses-training",
   "courses and training": "courses-training",
-  "study abroad": "study-abroad",
+  
   "phd & research": "phd-research",
   "phd and research": "phd-research",
 };
 
 function getCategoryRoute(category: unknown): string {
+  // Your category column may be an array in Supabase.
   const value = Array.isArray(category) ? category[0] : category;
 
   if (typeof value !== "string" || !value.trim()) {
