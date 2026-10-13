@@ -20,7 +20,7 @@ const staticPages = [
   "/about",
   "/contact",
   "/privacy-policy",
-  "/terms",
+  "/terms-and-conditions",
   "/disclaimer",
   "/cookie-policy",
 ];
@@ -50,7 +50,6 @@ const categoryRoutes: Record<string, string> = {
 };
 
 function getCategoryRoute(category: unknown): string {
-  // Your category column may be an array in Supabase.
   const value = Array.isArray(category) ? category[0] : category;
 
   if (typeof value !== "string" || !value.trim()) {
