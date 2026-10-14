@@ -324,7 +324,6 @@ function OpportunityCard({
             </div>
           )}
 
-          {/* Light overlay improves badge readability on images */}
           <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/25 via-transparent to-black/70" />
 
           <span className="absolute left-3 top-3 rounded-full bg-white/95 px-2.5 py-1 text-xs font-semibold text-blue-800 shadow-sm">
@@ -377,25 +376,27 @@ function OpportunityCard({
             </p>
           )}
 
-          {/* Date and deadline remain visible at the bottom */}
+          {/* Date added and deadline displayed side by side */}
           <div className="mt-auto mt-3 border-t border-slate-100 pt-3">
-            <div className="mb-2">
-              <p className="text-xs text-slate-500">Date added</p>
-              <p className="mt-0.5 text-sm font-semibold text-slate-800">
-                {formatCreatedDate(opportunity.created_at)}
-              </p>
-            </div>
-
-            <div className="flex items-start justify-between gap-3">
+            <div className="grid grid-cols-2 gap-3">
               <div className="min-w-0">
-                <p className="text-xs text-slate-500">Deadline</p>
-                <p className="mt-0.5 text-sm font-semibold text-slate-800">
-                  {formatDate(opportunity.deadline)}
+                <p className="text-xs text-slate-500">Date added</p>
+                <p className="mt-1 break-words text-sm font-semibold leading-5 text-slate-800">
+                  {formatCreatedDate(opportunity.created_at)}
                 </p>
               </div>
 
+              <div className="min-w-0 border-l border-slate-100 pl-3">
+                <p className="text-xs text-slate-500">Deadline</p>
+                <p className="mt-1 break-words text-sm font-semibold leading-5 text-slate-800">
+                  {formatDate(opportunity.deadline)}
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-2 flex justify-end">
               <span
-                className="mt-1 shrink-0 text-lg font-bold text-blue-700 transition-transform group-hover:translate-x-1"
+                className="text-lg font-bold text-blue-700 transition-transform group-hover:translate-x-1"
                 aria-hidden="true"
               >
                 →
