@@ -234,7 +234,6 @@ function formatDeadline(deadline?: string | null): string {
   });
 }
 
-/* ADDED: Formats the date an opportunity was created in Supabase. */
 function formatAddedDate(createdAt?: string | null): string {
   if (!createdAt) {
     return "";
@@ -259,8 +258,6 @@ export default function OpportunityListing({
   initialOpportunities,
 }: OpportunityListingProps) {
   const pathname = usePathname();
-
-  // Used to scroll back to the listing when pagination changes.
   const listingTopRef = useRef<HTMLElement | null>(null);
 
   const [opportunities, setOpportunities] = useState<Opportunity[]>(
@@ -279,18 +276,15 @@ export default function OpportunityListing({
   const [currentPage, setCurrentPage] = useState(1);
   const [today, setToday] = useState("");
 
-  // Calculate the Nigerian date after mounting.
   useEffect(() => {
     setToday(getTodayInNigeria());
   }, []);
 
-  // Read a search term supplied through the URL.
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     setSearchTerm(params.get("search") ?? "");
   }, []);
 
-  // Use server-provided data when available.
   useEffect(() => {
     if (initialOpportunities !== undefined) {
       setOpportunities(initialOpportunities);
@@ -380,7 +374,6 @@ export default function OpportunityListing({
       }
 
       if (normalizedSearch) {
-        // Descriptions are excluded because the cached listing query omits them.
         const searchableText = normalize(
           [
             opportunity.title,
@@ -467,12 +460,10 @@ export default function OpportunityListing({
     setCurrentPage(1);
   }, [searchTerm, selectedCountry, selectedFunding, sortBy, category]);
 
-  // Prevent the current page from exceeding the available pages.
   useEffect(() => {
     setCurrentPage((page) => Math.min(page, totalPages));
   }, [totalPages]);
 
-  // Change page and smoothly return to the top of the listing.
   function goToPage(page: number) {
     const nextPage = Math.max(1, Math.min(totalPages, page));
 
@@ -503,7 +494,7 @@ export default function OpportunityListing({
   return (
     <main
       ref={listingTopRef}
-      className="min-h-screen bg-gray-50 scroll-mt-4"
+      className="min-h-screen scroll-mt-4 bg-gray-50"
     >
       <section className="mx-auto w-full max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
         <div className="mb-8">
@@ -681,184 +672,181 @@ export default function OpportunityListing({
         )}
 
         {loading ? (
-          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-            {Array.from({ length: 6 }).map((_, index) => (
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            {Array.from({ length: 8 }).map((_, index) => (
               <div
                 key={index}
-                className="overflow-hidden rounded-2xl border border-gray-200 bg-white"
+                className="overflow-hidden rounded-xl border border-gray-200 bg-white"
               >
-                <div className="h-44 animate-pulse bg-gray-200" />
-                <div className="space-y-3 p-5">
-                  <div className="h-4 w-1/3 animate-pulse rounded bg-gray-200" />
-                  <div className="h-6 w-full animate-pulse rounded bg-gray-200" />
-                  <div className="h-4 w-2/3 animate-pulse rounded bg-gray-200" />
+                <div className="h-36 animate-pulse bg-gray-200 sm:h-40" />
+                <div className="space-y-3 p-4">
+                  <div className="h-3 w-1/3 animate-pulse rounded bg-gray-200" />
+                  <div className="h-5 w-full animate-pulse rounded bg-gray-200" />
+                  <div className="h-4 w-2/3 animate-pulse rounded bg-gray-100" />
                   <div className="h-4 w-full animate-pulse rounded bg-gray-100" />
-                  <div className="h-10 w-full animate-pulse rounded bg-gray-200" />
                 </div>
               </div>
             ))}
           </div>
         ) : visibleOpportunities.length > 0 ? (
-          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {visibleOpportunities.map((opportunity) => {
               const expired = isExpired(opportunity, today);
               const categoryNames = normalizeArrayValue(opportunity.category);
               const studyLevels = normalizeArrayValue(opportunity.study_level);
               const fields = normalizeArrayValue(opportunity.field);
+              const addedDate = formatAddedDate(opportunity.created_at);
+              const opportunityUrl = getOpportunityUrl(opportunity);
 
               return (
                 <article
                   key={opportunity.id}
-                  className="group flex h-full flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm transition duration-200 hover:-translate-y-1 hover:shadow-md"
+                  className="group flex h-full min-w-0 flex-col overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm transition duration-200 hover:-translate-y-0.5 hover:border-blue-200 hover:shadow-md"
                 >
-                  {opportunity.image_url ? (
-                    <Link
-                      href={getOpportunityUrl(opportunity)}
-                      className="block overflow-hidden bg-gray-100"
-                      aria-label={`View ${opportunity.title}`}
-                    >
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={opportunity.image_url}
-                        alt=""
-                        loading="lazy"
-                        decoding="async"
-                        className="h-48 w-full object-cover transition duration-300 group-hover:scale-[1.02]"
-                      />
-                    </Link>
-                  ) : (
-                    <div className="flex h-36 items-center justify-center bg-gradient-to-br from-blue-50 to-indigo-100">
-                      <span className="text-4xl" aria-hidden="true">
-                        🎓
-                      </span>
-                    </div>
-                  )}
-
-                  <div className="flex flex-1 flex-col p-5">
-                    {/* ADDED: Opportunity publication date */}
-                    {opportunity.created_at && (
-                      <p className="mb-3 text-xs text-gray-500">
-                        Created on {formatAddedDate(opportunity.created_at)}
-                      </p>
-                    )}
-
-                    <div className="mb-3 flex flex-wrap items-center gap-2">
-                      {categoryNames.slice(0, 2).map((name) => (
-                        <span
-                          key={name}
-                          className="rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700"
+                  <Link
+                    href={opportunityUrl}
+                    aria-label={`View opportunity: ${opportunity.title}`}
+                    className="flex h-full min-w-0 flex-col rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600"
+                  >
+                    {/* Compact thumbnail with opportunity details overlaid. */}
+                    <div className="relative isolate h-36 shrink-0 overflow-hidden bg-gradient-to-br from-blue-900 via-blue-800 to-indigo-900 sm:h-40">
+                      {opportunity.image_url ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={opportunity.image_url}
+                          alt=""
+                          loading="lazy"
+                          decoding="async"
+                          className="absolute inset-0 h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]"
+                        />
+                      ) : (
+                        <div
+                          className="absolute inset-0 flex items-center justify-center"
+                          aria-hidden="true"
                         >
-                          {name}
-                        </span>
-                      ))}
-
-                      {opportunity.featured && (
-                        <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-700">
-                          Featured
-                        </span>
-                      )}
-
-                      {expired && (
-                        <span className="rounded-full bg-gray-100 px-3 py-1 text-xs font-semibold text-gray-600">
-                          Closed
-                        </span>
-                      )}
-                    </div>
-
-                    <h2 className="text-lg font-bold leading-6 text-gray-900">
-                      <Link
-                        href={getOpportunityUrl(opportunity)}
-                        className="transition hover:text-blue-700"
-                      >
-                        {opportunity.title}
-                      </Link>
-                    </h2>
-
-                    {opportunity.organization && (
-                      <p className="mt-2 text-sm font-medium text-gray-600">
-                        {opportunity.organization}
-                      </p>
-                    )}
-
-                    {opportunity.description && (
-                      <p className="mt-3 line-clamp-3 text-sm leading-6 text-gray-600">
-                        {opportunity.description}
-                      </p>
-                    )}
-
-                    <dl className="mt-4 space-y-2 border-t border-gray-100 pt-4 text-sm">
-                      {opportunity.country && (
-                        <div className="flex gap-2">
-                          <dt className="shrink-0 text-gray-500">
-                            Location:
-                          </dt>
-                          <dd className="font-medium text-gray-800">
-                            {opportunity.country}
-                          </dd>
+                          <span className="text-5xl opacity-70">🎓</span>
                         </div>
                       )}
 
-                      {opportunity.funding && (
-                        <div className="flex gap-2">
-                          <dt className="shrink-0 text-gray-500">
-                            Funding:
-                          </dt>
-                          <dd className="font-medium text-gray-800">
-                            {opportunity.funding}
-                          </dd>
-                        </div>
-                      )}
+                      <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/50 via-black/5 to-black/80" />
 
-                      {opportunity.deadline && (
-                        <div className="flex gap-2">
-                          <dt className="shrink-0 text-gray-500">
-                            Deadline:
-                          </dt>
-                          <dd
-                            className={`font-medium ${
-                              expired ? "text-gray-500" : "text-gray-800"
+                      <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-2 p-3">
+                        {categoryNames.length > 0 ? (
+                          <span className="max-w-[72%] truncate rounded-full border border-white/30 bg-black/40 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-white backdrop-blur-sm">
+                            {categoryNames[0]}
+                          </span>
+                        ) : (
+                          <span />
+                        )}
+
+                        <div className="flex max-w-[50%] flex-wrap justify-end gap-1">
+                          {opportunity.featured && (
+                            <span className="rounded-full bg-amber-400 px-2 py-1 text-[10px] font-bold text-amber-950 shadow-sm">
+                              Featured
+                            </span>
+                          )}
+
+                          {expired && (
+                            <span className="rounded-full bg-red-600 px-2 py-1 text-[10px] font-bold text-white shadow-sm">
+                              Closed
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 p-3">
+                        <div className="min-w-0">
+                          {opportunity.funding && (
+                            <span className="inline-block max-w-full truncate rounded-md border border-white/25 bg-white/15 px-2.5 py-1 text-xs font-semibold text-white backdrop-blur-sm">
+                              {opportunity.funding}
+                            </span>
+                          )}
+                        </div>
+
+                        {opportunity.deadline && (
+                          <span
+                            className={`max-w-[65%] shrink-0 truncate rounded-md px-2 py-1 text-[10px] font-bold ${
+                              expired
+                                ? "bg-red-600 text-white"
+                                : "bg-white text-gray-900"
                             }`}
                           >
+                            {expired ? "Closed" : "Deadline"}:{" "}
                             {formatDeadline(opportunity.deadline)}
-                          </dd>
-                        </div>
-                      )}
-
-                      {studyLevels.length > 0 && (
-                        <div className="flex gap-2">
-                          <dt className="shrink-0 text-gray-500">
-                            Study level:
-                          </dt>
-                          <dd className="text-gray-800">
-                            {studyLevels.join(", ")}
-                          </dd>
-                        </div>
-                      )}
-
-                      {fields.length > 0 && (
-                        <div className="flex gap-2">
-                          <dt className="shrink-0 text-gray-500">
-                            Field:
-                          </dt>
-                          <dd className="text-gray-800">
-                            {fields.slice(0, 3).join(", ")}
-                          </dd>
-                        </div>
-                      )}
-                    </dl>
-
-                    <div className="mt-auto pt-5">
-                      <Link
-                        href={getOpportunityUrl(opportunity)}
-                        className="inline-flex w-full items-center justify-center rounded-lg bg-blue-700 px-4 py-3 text-sm font-semibold text-white transition hover:bg-blue-800"
-                      >
-                        View opportunity
-                        <span className="ml-2" aria-hidden="true">
-                          →
-                        </span>
-                      </Link>
+                          </span>
+                        )}
+                      </div>
                     </div>
-                  </div>
+
+                    <div className="flex min-w-0 flex-1 flex-col p-4">
+                      {addedDate && (
+                        <p className="mb-2 text-[11px] font-medium text-gray-400">
+                          Added {addedDate}
+                        </p>
+                      )}
+
+                      <h2 className="line-clamp-2 min-h-[2.75rem] break-words text-base font-bold leading-[1.375rem] text-gray-900 transition group-hover:text-blue-700">
+                        {opportunity.title}
+                      </h2>
+
+                      {opportunity.organization && (
+                        <p className="mt-1.5 line-clamp-1 break-words text-xs font-medium text-gray-500">
+                          {opportunity.organization}
+                        </p>
+                      )}
+
+                      {opportunity.description && (
+                        <p className="mt-2 line-clamp-2 break-words text-xs leading-5 text-gray-600">
+                          {opportunity.description}
+                        </p>
+                      )}
+
+                      <div className="mt-3 space-y-1.5 border-t border-gray-100 pt-3 text-xs">
+                        {opportunity.country && (
+                          <p className="flex min-w-0 items-start gap-1.5">
+                            <span
+                              className="shrink-0 text-gray-400"
+                              aria-hidden="true"
+                            >
+                              📍
+                            </span>
+                            <span className="min-w-0 break-words text-gray-700">
+                              {opportunity.country}
+                            </span>
+                          </p>
+                        )}
+
+                        {studyLevels.length > 0 && (
+                          <p className="flex min-w-0 items-start gap-1.5">
+                            <span
+                              className="shrink-0 text-gray-400"
+                              aria-hidden="true"
+                            >
+                              🎓
+                            </span>
+                            <span className="min-w-0 break-words text-gray-700">
+                              {studyLevels.slice(0, 2).join(", ")}
+                            </span>
+                          </p>
+                        )}
+
+                        {fields.length > 0 && (
+                          <p className="flex min-w-0 items-start gap-1.5">
+                            <span
+                              className="shrink-0 text-gray-400"
+                              aria-hidden="true"
+                            >
+                              ◈
+                            </span>
+                            <span className="min-w-0 break-words text-gray-600">
+                              {fields.slice(0, 2).join(", ")}
+                              {fields.length > 2 ? "…" : ""}
+                            </span>
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  </Link>
                 </article>
               );
             })}

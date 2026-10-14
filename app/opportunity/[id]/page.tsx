@@ -1,5 +1,6 @@
-
 import type { Metadata } from "next";
+import { cacheLife, cacheTag } from "next/cache";
+import { connection } from "next/server";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -30,18 +31,25 @@ type PageProps = {
   params: Promise<{ id: string }>;
 };
 
-type OpportunityMetadataRecord = {
+type RelatedOpportunityRecord = {
   id: string | number;
   title: string;
   organization: string | null;
-  description: string | null;
+  category: string[] | string | null;
+  country: string | null;
+  study_level: string[] | string | null;
+  field: string[] | string | null;
+  funding: string | null;
+  deadline: string | null;
   image_url: string | null;
   slug: string | null;
-  category: string[] | string | null;
 };
 
 const SITE_URL = "https://www.opportunitysphere.com";
 const SITE_NAME = "Opportunity Sphere";
+
+const OPPORTUNITY_COLUMNS =
+  "id, title, organization, category, country, study_level, field, funding, deadline, application_link, image_url, description, slug, created_at";
 
 function normalizeArrayValue(value: unknown): string[] {
   const result: string[] = [];
@@ -72,7 +80,7 @@ function normalizeArrayValue(value: unknown): string[] {
         return;
       }
     } catch {
-      // The value is ordinary text rather than JSON.
+      // Ordinary text rather than JSON.
     }
 
     result.push(text);
@@ -88,6 +96,70 @@ function formatList(value: string[] | string | null): string {
   return values.length ? values.join(", ") : "Not specified";
 }
 
+/**
+ * Creates a category-specific heading for the description section.
+ * Unknown categories use the general "About This Opportunity" heading.
+ */
+function getAboutHeading(category: string[] | string | null): string {
+  const categories = normalizeArrayValue(category);
+
+  const normalizedCategory = (categories[0] || "")
+    .trim()
+    .toLowerCase()
+    .replace(/&/g, "and")
+    .replace(/[_-]+/g, " ")
+    .replace(/\s+/g, " ");
+
+  const headings: Record<string, string> = {
+    scholarship: "About This Scholarship",
+    scholarships: "About This Scholarship",
+
+    grant: "About This Grant",
+    grants: "About This Grant",
+
+    fellowship: "About This Fellowship",
+    fellowships: "About This Fellowship",
+
+    internship: "About This Internship",
+    internships: "About This Internship",
+
+    job: "About This Job",
+    jobs: "About This Job",
+    employment: "About This Job",
+
+    conference: "About This Conference",
+    conferences: "About This Conference",
+
+    competition: "About This Competition",
+    competitions: "About This Competition",
+
+    course: "About This Course",
+    courses: "About This Course",
+    training: "About This Training",
+    "course and training": "About This Course and Training",
+    "courses and training": "About This Course and Training",
+    "course training": "About This Course and Training",
+
+    "study abroad": "About This Study Abroad Opportunity",
+
+    "phd and research": "About This PhD and Research Opportunity",
+    "phd research": "About This PhD and Research Opportunity",
+    research: "About This Research Opportunity",
+    phd: "About This PhD Opportunity",
+
+    "study program": "About This Study Programme",
+    "study programme": "About This Study Programme",
+
+    "volunteer opportunity": "About This Volunteer Opportunity",
+    volunteering: "About This Volunteer Opportunity",
+  };
+
+  return (
+    headings[normalizedCategory] ||
+    "About This Opportunity"
+  );
+}
+
 function formatDate(value: string | null): string {
   if (!value) return "Not specified";
 
@@ -95,7 +167,11 @@ function formatDate(value: string | null): string {
 
   if (dateOnly) {
     const [, year, month, day] = dateOnly;
-    const date = new Date(Number(year), Number(month) - 1, Number(day));
+    const date = new Date(
+      Number(year),
+      Number(month) - 1,
+      Number(day)
+    );
 
     if (Number.isNaN(date.getTime())) return value;
 
@@ -118,7 +194,10 @@ function formatDate(value: string | null): string {
   }).format(date);
 }
 
-function getTodayInNigeria(): string {
+async function getTodayInNigeria(): Promise<string> {
+  // This function must run beneath a Suspense boundary.
+  await connection();
+
   const parts = new Intl.DateTimeFormat("en-GB", {
     timeZone: "Africa/Lagos",
     year: "numeric",
@@ -130,10 +209,17 @@ function getTodayInNigeria(): string {
   const month = parts.find((part) => part.type === "month")?.value;
   const day = parts.find((part) => part.type === "day")?.value;
 
+  if (!year || !month || !day) {
+    throw new Error("Unable to determine today's date in Nigeria.");
+  }
+
   return `${year}-${month}-${day}`;
 }
 
-function isOpportunityExpired(deadline: string | null): boolean {
+function isOpportunityExpired(
+  deadline: string | null,
+  today: string
+): boolean {
   if (!deadline?.trim()) return false;
 
   const value = deadline.trim();
@@ -166,7 +252,7 @@ function isOpportunityExpired(deadline: string | null): boolean {
   }
 
   // The deadline remains valid throughout its stated calendar day.
-  return deadlineKey < getTodayInNigeria();
+  return deadlineKey < today;
 }
 
 function normaliseValues(value: string[] | string | null): string[] {
@@ -213,7 +299,9 @@ function makeSocialDescription(
     : text;
 }
 
-function getAbsoluteImageUrl(imageUrl: string | null): string | undefined {
+function getAbsoluteImageUrl(
+  imageUrl: string | null
+): string | undefined {
   if (!imageUrl) return undefined;
 
   try {
@@ -229,43 +317,51 @@ function getAbsoluteImageUrl(imageUrl: string | null): string | undefined {
   }
 }
 
+/**
+ * Cached lookup shared by generateMetadata and the page itself.
+ */
 async function getOpportunityBySlugOrId(
   id: string
-): Promise<OpportunityMetadataRecord | null> {
-  const columns =
-    "id, title, organization, description, image_url, slug, category";
+): Promise<Opportunity | null> {
+  "use cache";
+
+  cacheLife("minutes");
+  cacheTag("opportunities", `opportunity-${id}`);
 
   const { data: bySlug, error: slugError } = await supabase
     .from("Opportunities")
-    .select(columns)
+    .select(OPPORTUNITY_COLUMNS)
     .eq("slug", id)
     .maybeSingle();
 
   if (slugError) {
     console.error(
-      "Error loading opportunity metadata by slug:",
+      "Error loading opportunity by slug:",
       slugError.message
     );
   }
 
-  if (bySlug) return bySlug as OpportunityMetadataRecord;
+  if (bySlug) {
+    return bySlug as Opportunity;
+  }
 
+  // Support legacy links that use a numeric database ID.
   if (!/^\d+$/.test(id)) return null;
 
   const { data: byId, error: idError } = await supabase
     .from("Opportunities")
-    .select(columns)
+    .select(OPPORTUNITY_COLUMNS)
     .eq("id", Number(id))
     .maybeSingle();
 
   if (idError) {
     console.error(
-      "Error loading opportunity metadata by ID:",
+      "Error loading opportunity by ID:",
       idError.message
     );
   }
 
-  return (byId as OpportunityMetadataRecord | null) ?? null;
+  return (byId as Opportunity | null) ?? null;
 }
 
 export async function generateMetadata({
@@ -341,7 +437,7 @@ export async function generateMetadata({
 
 function getRelatedScore(
   current: Opportunity,
-  candidate: Opportunity
+  candidate: RelatedOpportunityRecord
 ): number {
   const categoryMatches = countMatches(
     normaliseValues(current.category),
@@ -375,78 +471,165 @@ function getRelatedScore(
   return score;
 }
 
-async function OpportunityDetailsContent({ params }: PageProps) {
-  const { id } = await params;
-
+async function getRelatedOpportunities(
+  current: Opportunity
+): Promise<RelatedOpportunityRecord[]> {
   const columns =
-    "id, title, organization, category, country, study_level, field, funding, deadline, application_link, image_url, description, slug, created_at";
+    "id, title, organization, category, country, study_level, field, funding, deadline, image_url, slug";
 
-  const { data: bySlug, error: slugError } = await supabase
-    .from("Opportunities")
-    .select(columns)
-    .eq("slug", id)
-    .maybeSingle();
-
-  let opportunity: Opportunity | null =
-    (bySlug as Opportunity | null) ?? null;
-
-  if (!opportunity && /^\d+$/.test(id)) {
-    const { data: byId, error: idError } = await supabase
-      .from("Opportunities")
-      .select(columns)
-      .eq("id", Number(id))
-      .maybeSingle();
-
-    if (idError) {
-      console.error(
-        "Error loading opportunity by ID:",
-        idError.message
-      );
-    }
-
-    opportunity = (byId as Opportunity | null) ?? null;
-  }
-
-  if (slugError) {
-    console.error(
-      "Error loading opportunity by slug:",
-      slugError.message
-    );
-  }
-
-  if (!opportunity) notFound();
-
-  const expired = isOpportunityExpired(opportunity.deadline);
-
-  const { data: allOpportunities, error: relatedError } = await supabase
+  const { data, error } = await supabase
     .from("Opportunities")
     .select(columns)
     .order("created_at", { ascending: false })
     .limit(500);
 
-  if (relatedError) {
+  if (error) {
     console.error(
       "Error loading related opportunities:",
-      relatedError.message
+      error.message
     );
+    return [];
   }
 
-  const relatedOpportunities: Opportunity[] = (
-    (allOpportunities ?? []) as Opportunity[]
-  )
-    .filter((item) => String(item.id) !== String(opportunity.id))
+  return ((data ?? []) as RelatedOpportunityRecord[])
+    .filter((item) => String(item.id) !== String(current.id))
     .map((item) => ({
       opportunity: item,
-      score: getRelatedScore(opportunity, item),
+      score: getRelatedScore(current, item),
     }))
     .filter((item) => item.score > 0)
     .sort((a, b) => b.score - a.score)
     .slice(0, 4)
     .map((item) => item.opportunity);
+}
 
+async function RelatedOpportunitiesSection({
+  opportunitiesPromise,
+}: {
+  opportunitiesPromise: Promise<RelatedOpportunityRecord[]>;
+}) {
+  const [relatedOpportunities, today] = await Promise.all([
+    opportunitiesPromise,
+    getTodayInNigeria(),
+  ]);
+
+  if (relatedOpportunities.length === 0) return null;
+
+  return (
+    <section className="mt-10 w-full min-w-0 sm:mt-12">
+      <div className="mb-6">
+        <h2 className="break-words text-2xl font-bold text-gray-900">
+          Related Opportunities
+        </h2>
+
+        <p className="mt-2 break-words text-justify text-base leading-7 text-gray-600 sm:text-[17px] sm:leading-8 lg:text-lg">
+          Explore other scholarships, fellowships, grants, research
+          opportunities and more that may match your interests.
+        </p>
+      </div>
+
+      <div className="grid w-full min-w-0 grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+        {relatedOpportunities.map((item) => {
+          const itemExpired = isOpportunityExpired(item.deadline, today);
+
+          return (
+            <article
+              key={String(item.id)}
+              className="min-w-0 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm transition hover:-translate-y-1 hover:shadow-md"
+            >
+              <Link
+                href={getOpportunityPath(item)}
+                className="block h-full min-w-0"
+              >
+                {item.image_url && (
+                  <div className="w-full min-w-0 bg-gray-100">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={item.image_url}
+                      alt={item.title}
+                      loading="lazy"
+                      className="block h-40 w-full object-cover"
+                    />
+                  </div>
+                )}
+
+                <div className="min-w-0 break-words p-4 sm:p-5">
+                  <p className="mb-2 break-words text-xs font-semibold uppercase tracking-wide text-blue-700">
+                    {formatList(item.category)}
+                  </p>
+
+                  {itemExpired && (
+                    <span className="mb-3 inline-flex max-w-full rounded-full border border-red-200 bg-red-50 px-3 py-1 text-xs font-bold text-red-700">
+                      Application Closed
+                    </span>
+                  )}
+
+                  <h3 className="break-words text-lg font-bold leading-snug text-gray-900">
+                    {item.title}
+                  </h3>
+
+                  {item.organization && (
+                    <p className="mt-2 break-words text-sm text-gray-600">
+                      {item.organization}
+                    </p>
+                  )}
+
+                  <div className="mt-4 space-y-2 break-words text-sm text-gray-600">
+                    {item.country && (
+                      <p>
+                        <span className="font-semibold">Location:</span>{" "}
+                        {item.country}
+                      </p>
+                    )}
+
+                    {item.funding && (
+                      <p>
+                        <span className="font-semibold">Funding:</span>{" "}
+                        {item.funding}
+                      </p>
+                    )}
+
+                    {item.deadline && (
+                      <p>
+                        <span className="font-semibold">Deadline:</span>{" "}
+                        {formatDate(item.deadline)}
+                      </p>
+                    )}
+                  </div>
+
+                  <span className="mt-5 inline-block font-semibold text-blue-700">
+                    View opportunity →
+                  </span>
+                </div>
+              </Link>
+            </article>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+async function OpportunityDetailsContent({ params }: PageProps) {
+  const { id } = await params;
+  const opportunity = await getOpportunityBySlugOrId(id);
+
+  if (!opportunity) notFound();
+
+  // This component is rendered inside Suspense below.
+  const today = await getTodayInNigeria();
+  const currentYear = Number(today.slice(0, 4));
+
+  const expired = isOpportunityExpired(opportunity.deadline, today);
   const categories = formatList(opportunity.category);
-  const studyLevels = formatList(opportunity.study_level);
   const fields = formatList(opportunity.field);
+  const studyLevels = formatList(opportunity.study_level);
+  const aboutHeading = getAboutHeading(opportunity.category);
+
+  // Start related content separately so its query does not block
+  // the main opportunity lookup.
+  const relatedOpportunitiesPromise =
+    getRelatedOpportunities(opportunity);
 
   return (
     <main className="min-h-screen w-full min-w-0 overflow-x-clip bg-gray-50 text-gray-800">
@@ -497,6 +680,7 @@ async function OpportunityDetailsContent({ params }: PageProps) {
                   <span aria-hidden="true" className="text-xl">
                     ⛔
                   </span>
+
                   <div className="min-w-0">
                     <p className="font-bold">Application Closed</p>
                     <p className="mt-1 text-sm leading-6">
@@ -555,6 +739,7 @@ async function OpportunityDetailsContent({ params }: PageProps) {
                   <p className="text-sm text-gray-500">
                     Application deadline
                   </p>
+
                   <p className="mt-1 break-words font-semibold">
                     {formatDate(opportunity.deadline)}
                   </p>
@@ -580,7 +765,7 @@ async function OpportunityDetailsContent({ params }: PageProps) {
 
               <section className="mb-10 min-w-0">
                 <h2 className="mb-5 break-words text-xl font-bold text-gray-900 sm:text-2xl">
-                  About this opportunity
+                  {aboutHeading}
                 </h2>
 
                 {opportunity.description ? (
@@ -626,7 +811,9 @@ async function OpportunityDetailsContent({ params }: PageProps) {
               </section>
 
               {opportunity.application_link &&
-                /^https?:\/\//i.test(opportunity.application_link.trim()) && (
+                /^https?:\/\//i.test(
+                  opportunity.application_link.trim()
+                ) && (
                   <div className="min-w-0">
                     {expired ? (
                       <div
@@ -703,6 +890,7 @@ async function OpportunityDetailsContent({ params }: PageProps) {
                     <span className="shrink-0 font-bold text-green-700">
                       ✓
                     </span>
+
                     <span className="min-w-0 break-words text-justify">
                       {item}
                     </span>
@@ -713,99 +901,11 @@ async function OpportunityDetailsContent({ params }: PageProps) {
           </aside>
         </div>
 
-        {relatedOpportunities.length > 0 && (
-          <section className="mt-10 w-full min-w-0 sm:mt-12">
-            <div className="mb-6">
-              <h2 className="break-words text-2xl font-bold text-gray-900">
-                Related Opportunities
-              </h2>
-
-              <p className="mt-2 break-words text-justify text-base leading-7 text-gray-600 sm:text-[17px] sm:leading-8 lg:text-lg">
-                Explore other scholarships, fellowships, grants, research
-                opportunities and more that may match your interests.
-              </p>
-            </div>
-
-            <div className="grid w-full min-w-0 grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
-              {relatedOpportunities.map((item) => {
-                const itemExpired = isOpportunityExpired(item.deadline);
-
-                return (
-                  <article
-                    key={String(item.id)}
-                    className="min-w-0 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm transition hover:-translate-y-1 hover:shadow-md"
-                  >
-                    <Link
-                      href={getOpportunityPath(item)}
-                      className="block h-full min-w-0"
-                    >
-                      {item.image_url && (
-                        <div className="w-full min-w-0 bg-gray-100">
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={item.image_url}
-                            alt={item.title}
-                            loading="lazy"
-                            className="block h-40 w-full object-cover"
-                          />
-                        </div>
-                      )}
-
-                      <div className="min-w-0 break-words p-4 sm:p-5">
-                        <p className="mb-2 break-words text-xs font-semibold uppercase tracking-wide text-blue-700">
-                          {formatList(item.category)}
-                        </p>
-
-                        {itemExpired && (
-                          <span className="mb-3 inline-flex max-w-full rounded-full border border-red-200 bg-red-50 px-3 py-1 text-xs font-bold text-red-700">
-                            Application Closed
-                          </span>
-                        )}
-
-                        <h3 className="break-words text-lg font-bold leading-snug text-gray-900">
-                          {item.title}
-                        </h3>
-
-                        {item.organization && (
-                          <p className="mt-2 break-words text-sm text-gray-600">
-                            {item.organization}
-                          </p>
-                        )}
-
-                        <div className="mt-4 space-y-2 break-words text-sm text-gray-600">
-                          {item.country && (
-                            <p>
-                              <span className="font-semibold">Location:</span>{" "}
-                              {item.country}
-                            </p>
-                          )}
-
-                          {item.funding && (
-                            <p>
-                              <span className="font-semibold">Funding:</span>{" "}
-                              {item.funding}
-                            </p>
-                          )}
-
-                          {item.deadline && (
-                            <p>
-                              <span className="font-semibold">Deadline:</span>{" "}
-                              {formatDate(item.deadline)}
-                            </p>
-                          )}
-                        </div>
-
-                        <span className="mt-5 inline-block font-semibold text-blue-700">
-                          View opportunity →
-                        </span>
-                      </div>
-                    </Link>
-                  </article>
-                );
-              })}
-            </div>
-          </section>
-        )}
+        <Suspense fallback={null}>
+          <RelatedOpportunitiesSection
+            opportunitiesPromise={relatedOpportunitiesPromise}
+          />
+        </Suspense>
 
         <section
           aria-labelledby="bottom-subscribe-heading"
@@ -850,8 +950,7 @@ async function OpportunityDetailsContent({ params }: PageProps) {
       <footer className="w-full border-t border-gray-200 bg-white px-4 py-7 sm:px-6 lg:px-8">
         <div className="mx-auto flex w-full max-w-7xl min-w-0 flex-col items-center justify-between gap-4 text-center text-sm text-gray-500 sm:flex-row sm:text-left">
           <p>
-            © {new Date().getFullYear()} Opportunity Sphere. All rights
-            reserved.
+            © {currentYear} Opportunity Sphere. All rights reserved.
           </p>
 
           <nav
@@ -876,17 +975,40 @@ async function OpportunityDetailsContent({ params }: PageProps) {
   );
 }
 
+function OpportunityLoadingFallback() {
+  return (
+    <main
+      aria-live="polite"
+      className="min-h-screen w-full bg-gray-50 px-4 py-10"
+    >
+      <div className="mx-auto max-w-7xl animate-pulse">
+        <div className="mb-8 h-5 w-48 rounded bg-gray-200" />
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          <div className="space-y-5 rounded-2xl border border-gray-200 bg-white p-6 lg:col-span-8">
+            <div className="h-4 w-32 rounded bg-gray-200" />
+            <div className="h-9 w-4/5 rounded bg-gray-200" />
+            <div className="h-4 w-2/5 rounded bg-gray-200" />
+            <div className="h-36 rounded-xl bg-gray-100" />
+            <div className="h-5 w-48 rounded bg-gray-200" />
+            <div className="h-4 w-full rounded bg-gray-100" />
+            <div className="h-4 w-full rounded bg-gray-100" />
+            <div className="h-4 w-3/4 rounded bg-gray-100" />
+          </div>
+          <div className="space-y-5 lg:col-span-4">
+            <div className="h-52 rounded-2xl border border-gray-200 bg-white" />
+            <div className="h-44 rounded-2xl border border-gray-200 bg-white" />
+          </div>
+        </div>
+      </div>
+    </main>
+  );
+}
+
 export default async function OpportunityDetailsPage({
   params,
 }: PageProps) {
   return (
-    <Suspense
-      fallback={
-        <main className="min-h-screen w-full bg-gray-50 px-4 py-8 sm:px-6">
-          <p className="text-gray-600">Loading opportunity details...</p>
-        </main>
-      }
-    >
+    <Suspense fallback={<OpportunityLoadingFallback />}>
       <OpportunityDetailsContent params={params} />
     </Suspense>
   );
