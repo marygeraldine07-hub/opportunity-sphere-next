@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -232,6 +231,26 @@ function formatDeadline(deadline?: string | null): string {
     day: "numeric",
     month: "short",
     year: "numeric",
+  });
+}
+
+/* ADDED: Formats the date an opportunity was created in Supabase. */
+function formatAddedDate(createdAt?: string | null): string {
+  if (!createdAt) {
+    return "";
+  }
+
+  const date = new Date(createdAt);
+
+  if (Number.isNaN(date.getTime())) {
+    return "";
+  }
+
+  return date.toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
   });
 }
 
@@ -716,6 +735,13 @@ export default function OpportunityListing({
                   )}
 
                   <div className="flex flex-1 flex-col p-5">
+                    {/* ADDED: Opportunity publication date */}
+                    {opportunity.created_at && (
+                      <p className="mb-3 text-xs text-gray-500">
+                        Created on {formatAddedDate(opportunity.created_at)}
+                      </p>
+                    )}
+
                     <div className="mb-3 flex flex-wrap items-center gap-2">
                       {categoryNames.slice(0, 2).map((name) => (
                         <span
@@ -842,13 +868,16 @@ export default function OpportunityListing({
             <p className="text-4xl" aria-hidden="true">
               🔎
             </p>
+
             <h2 className="mt-4 text-xl font-bold text-gray-900">
               No opportunities found
             </h2>
+
             <p className="mx-auto mt-2 max-w-lg text-sm leading-6 text-gray-600">
               Try changing your search words or filters to find more
               opportunities.
             </p>
+
             <button
               type="button"
               onClick={clearFilters}

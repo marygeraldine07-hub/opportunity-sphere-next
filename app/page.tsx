@@ -171,14 +171,38 @@ function categoryValues(
   value: string | string[] | null | undefined
 ): string[] {
   if (Array.isArray(value)) {
-    return value.map((item) => item.trim()).filter(Boolean);
+    return value
+      .map((item) => item.trim())
+      .filter(Boolean);
   }
 
   if (!value) return [];
 
-  return value
+  const trimmed = value.trim();
+
+  if (!trimmed) return [];
+
+  if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
+    try {
+      const parsed: unknown = JSON.parse(trimmed);
+
+      if (Array.isArray(parsed)) {
+        return parsed
+          .filter(
+            (item): item is string =>
+              typeof item === "string"
+          )
+          .map((item) => item.trim())
+          .filter(Boolean);
+      }
+    } catch {
+      // Handle invalid JSON as ordinary text.
+    }
+  }
+
+  return trimmed
     .split(",")
-    .map((item) => item.trim())
+    .map((item) => item.trim().replace(/^["']|["']$/g, ""))
     .filter(Boolean);
 }
 
@@ -210,12 +234,30 @@ function formatDate(value: string | null): string {
   if (!value) return "See opportunity details";
 
   const date = parseDeadline(value);
+
   if (!date) return "Check official details";
 
   return new Intl.DateTimeFormat("en", {
     day: "numeric",
     month: "short",
     year: "numeric",
+  }).format(date);
+}
+
+function formatCreatedDate(value: string | null): string {
+  if (!value) return "Date unavailable";
+
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) {
+    return "Date unavailable";
+  }
+
+  return new Intl.DateTimeFormat("en", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
   }).format(date);
 }
 
@@ -248,7 +290,7 @@ function OpportunityCard({
     categoryValues(opportunity.category)[0] || "Opportunity";
 
   const slug = opportunity.slug || String(opportunity.id);
-  const studyLevel = asText(opportunity.study_level);
+  const studyLevels = categoryValues(opportunity.study_level);
 
   const categoryEmoji =
     categories.find((item) =>
@@ -264,7 +306,8 @@ function OpportunityCard({
         className="flex h-full flex-col"
         aria-label={`View ${opportunity.title || "opportunity"}`}
       >
-        <div className="relative flex h-44 items-center justify-center overflow-hidden bg-slate-100">
+        {/* Thumbnail with category, featured, country and study levels */}
+        <div className="relative flex h-40 items-center justify-center overflow-hidden bg-slate-100 sm:h-44">
           {opportunity.image_url ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img
@@ -275,65 +318,89 @@ function OpportunityCard({
             />
           ) : (
             <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-blue-50 to-indigo-100">
-              <span className="text-6xl" aria-hidden="true">
+              <span className="text-5xl" aria-hidden="true">
                 {categoryEmoji}
               </span>
             </div>
           )}
 
-          <span className="absolute left-3 top-3 rounded-full bg-white/95 px-3 py-1 text-xs font-semibold text-blue-800 shadow-sm">
+          {/* Light overlay improves badge readability on images */}
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/25 via-transparent to-black/70" />
+
+          <span className="absolute left-3 top-3 rounded-full bg-white/95 px-2.5 py-1 text-xs font-semibold text-blue-800 shadow-sm">
             {category}
           </span>
 
           {opportunity.featured && (
-            <span className="absolute right-3 top-3 rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-800">
+            <span className="absolute right-3 top-3 rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-800 shadow-sm">
               ★ Featured
             </span>
           )}
+
+          {/* Country and study levels sit on the bottom of the thumbnail */}
+          <div className="absolute bottom-3 left-3 right-3 flex flex-wrap items-end gap-1.5">
+            {opportunity.country && (
+              <span className="inline-flex max-w-full items-center rounded-md border border-white/20 bg-slate-950/75 px-2 py-1 text-xs font-medium text-white backdrop-blur-sm">
+                <span className="mr-1" aria-hidden="true">
+                  📍
+                </span>
+                {opportunity.country}
+              </span>
+            )}
+
+            {studyLevels.map((level, index) => (
+              <span
+                key={`${level}-${index}`}
+                className="inline-flex max-w-full items-center rounded-md border border-white/20 bg-slate-950/75 px-2 py-1 text-xs font-medium text-white backdrop-blur-sm"
+              >
+                {level}
+              </span>
+            ))}
+          </div>
         </div>
 
-        <div className="flex flex-1 flex-col p-5">
+        {/* Compact details below the thumbnail */}
+        <div className="flex flex-1 flex-col p-4">
           <h3 className="line-clamp-2 text-lg font-bold leading-snug text-slate-900 transition group-hover:text-blue-700">
             {opportunity.title || "Opportunity details"}
           </h3>
 
           {opportunity.organization && (
-            <p className="mt-2 line-clamp-1 text-sm text-slate-500">
+            <p className="mt-1.5 line-clamp-1 text-sm text-slate-500">
               {opportunity.organization}
             </p>
           )}
 
-          <div className="mt-4 flex flex-wrap gap-2">
-            {opportunity.country && (
-              <span className="rounded-lg bg-slate-100 px-2.5 py-1.5 text-xs text-slate-600">
-                📍 {opportunity.country}
-              </span>
-            )}
-
-            {studyLevel && (
-              <span className="rounded-lg bg-slate-100 px-2.5 py-1.5 text-xs text-slate-600">
-                🎓 {studyLevel}
-              </span>
-            )}
-          </div>
-
           {opportunity.funding && (
-            <p className="mt-4 text-sm font-semibold text-emerald-700">
+            <p className="mt-2.5 text-sm font-semibold text-emerald-700">
               {opportunity.funding}
             </p>
           )}
 
-          <div className="mt-auto mt-5 flex items-center justify-between gap-3 border-t border-slate-100 pt-4">
-            <div>
-              <p className="text-xs text-slate-500">Deadline</p>
-              <p className="mt-1 text-sm font-semibold text-slate-800">
-                {formatDate(opportunity.deadline)}
+          {/* Date and deadline remain visible at the bottom */}
+          <div className="mt-auto mt-3 border-t border-slate-100 pt-3">
+            <div className="mb-2">
+              <p className="text-xs text-slate-500">Date added</p>
+              <p className="mt-0.5 text-sm font-semibold text-slate-800">
+                {formatCreatedDate(opportunity.created_at)}
               </p>
             </div>
 
-            <span className="text-sm font-bold text-blue-700">
-              View details →
-            </span>
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-xs text-slate-500">Deadline</p>
+                <p className="mt-0.5 text-sm font-semibold text-slate-800">
+                  {formatDate(opportunity.deadline)}
+                </p>
+              </div>
+
+              <span
+                className="mt-1 shrink-0 text-lg font-bold text-blue-700 transition-transform group-hover:translate-x-1"
+                aria-hidden="true"
+              >
+                →
+              </span>
+            </div>
           </div>
         </div>
       </Link>
@@ -379,7 +446,6 @@ function SectionHeading({
 }
 
 export default function Home() {
-  // Keep all opportunities in state so search can find expired listings.
   const [opportunities, setOpportunities] = useState<Opportunity[]>([]);
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
@@ -406,16 +472,15 @@ export default function Home() {
       setError(
         "We couldn't load opportunities right now. Please try again shortly."
       );
+
       setOpportunities([]);
       setLoading(false);
       return;
     }
 
-    // IMPORTANT:
-    // Do not remove expired opportunities here.
-    // Search needs access to both current and expired listings.
-    const allOpportunities = ((data || []) as Opportunity[])
-      .filter((item) => Boolean(item.title));
+    const allOpportunities = ((data || []) as Opportunity[]).filter(
+      (item) => Boolean(item.title)
+    );
 
     setOpportunities(allOpportunities);
     setLoading(false);
@@ -431,7 +496,7 @@ export default function Home() {
     ? normalizedSearch.split(" ")
     : [];
 
-  // Search includes expired and current opportunities.
+  // Search includes both expired and current opportunities.
   const searchResults = useMemo(() => {
     if (searchTerms.length === 0) return [];
 
@@ -444,6 +509,7 @@ export default function Home() {
             categoryText(item),
             item.country,
             asText(item.study_level),
+            categoryValues(item.study_level).join(" "),
             asText(item.field),
             item.funding,
             item.description,
@@ -459,14 +525,17 @@ export default function Home() {
       .slice(0, 5);
   }, [opportunities, normalizedSearch]);
 
-  // Normal homepage sections show only opportunities that have not expired.
+  // Homepage sections exclude expired opportunities.
   const currentOpportunities = useMemo(
     () => opportunities.filter((item) => !isExpired(item.deadline)),
     [opportunities]
   );
 
   const featured = useMemo(
-    () => currentOpportunities.filter((item) => item.featured).slice(0, 6),
+    () =>
+      currentOpportunities
+        .filter((item) => item.featured)
+        .slice(0, 6),
     [currentOpportunities]
   );
 
@@ -480,7 +549,7 @@ export default function Home() {
 
   return (
     <main className="min-h-screen bg-white text-slate-900">
-      {/* Announcement bar; shared navigation is in app/layout.tsx */}
+      {/* Announcement bar */}
       <div className="bg-slate-950 px-4 py-2 text-center text-xs font-medium text-white sm:text-sm">
         Your next opportunity could change everything. Start exploring today.
       </div>
@@ -757,7 +826,7 @@ export default function Home() {
         </div>
       </section>
 
-      {/* Featured opportunities: expired listings excluded */}
+      {/* Featured opportunities */}
       <section className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8">
         <SectionHeading
           eyebrow="Selected listings"
@@ -810,7 +879,7 @@ export default function Home() {
         )}
       </section>
 
-      {/* Latest category listings: expired listings excluded */}
+      {/* Latest category listings */}
       {listingSections.map((section, index) => {
         const items = currentOpportunities
           .filter((item) => matchesCategory(item, section.category))
@@ -941,7 +1010,7 @@ export default function Home() {
         </div>
       </section>
 
-      {/* Regular email subscription form remains */}
+      {/* Email subscription form */}
       <SubscribeForm />
     </main>
   );
