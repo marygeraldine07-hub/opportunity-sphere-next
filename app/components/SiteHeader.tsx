@@ -17,8 +17,6 @@ const moreLinks = [
   { label: "Fellowships", href: "/fellowships" },
   { label: "Conferences", href: "/conferences" },
   { label: "Courses & Training", href: "/courses-training" },
-  { label: "Study Abroad", href: "/study-abroad" },
-  { label: "Competitions", href: "/competitions" },
   { label: "PhD & Research", href: "/phd-research" },
   { label: "About Us", href: "/about" },
   { label: "Contact Us", href: "/contact" },

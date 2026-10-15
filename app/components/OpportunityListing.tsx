@@ -464,6 +464,29 @@ export default function OpportunityListing({
     setCurrentPage((page) => Math.min(page, totalPages));
   }, [totalPages]);
 
+  // Show a heading that matches the category selected for this page.
+  const normalizedCategory = normalize(category);
+  const categoryInfo = CATEGORIES.find(
+    (item) =>
+      normalize(item.value) === normalizedCategory ||
+      normalize(item.label) === normalizedCategory
+  );
+
+  const pageTitle =
+    !normalizedCategory || normalizedCategory === "all"
+      ? "Explore Opportunities"
+      : categoryInfo?.label ??
+        category
+          .split(/[-\\s]+/)
+          .filter(Boolean)
+          .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+          .join(" ");
+
+  const pageDescription =
+    !normalizedCategory || normalizedCategory === "all"
+      ? "Discover scholarships, jobs, internships, grants, fellowships, conferences, training programmes, and research opportunities."
+      : `Explore the latest ${pageTitle.toLowerCase()} and find eligibility details, deadlines, funding information, and application links.`;
+
   function goToPage(page: number) {
     const nextPage = Math.max(1, Math.min(totalPages, page));
 
@@ -503,12 +526,11 @@ export default function OpportunityListing({
           </p>
 
           <h1 className="text-3xl font-bold tracking-tight text-gray-900 sm:text-4xl">
-            Explore Opportunities
+            {pageTitle}
           </h1>
 
           <p className="mt-3 max-w-3xl text-base leading-7 text-gray-600">
-            Discover scholarships, jobs, internships, grants, fellowships,
-            conferences, training programmes, and research opportunities.
+            {pageDescription}
           </p>
         </div>
 
