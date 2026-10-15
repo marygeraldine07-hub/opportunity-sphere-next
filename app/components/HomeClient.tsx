@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
@@ -381,7 +380,7 @@ export default function HomeClient({
   }
 
   return (
-    <main className="min-h-screen overflow-x-clip bg-white text-slate-900">
+    <div className="min-h-screen overflow-x-clip bg-white text-slate-900">
       <div className="bg-slate-950 px-3 py-2 text-center text-[11px] font-medium leading-5 text-white sm:px-4 sm:text-sm">
         Your next opportunity could change everything. Start exploring today.
       </div>
@@ -552,6 +551,7 @@ export default function HomeClient({
       </section>
 
       <section className="border-b border-slate-100 bg-white">
+        <h2 className="sr-only">Opportunity Sphere at a glance</h2>
         <div className="mx-auto grid max-w-7xl grid-cols-2 gap-x-3 gap-y-5 px-4 py-6 min-[400px]:gap-5 sm:px-6 sm:py-7 md:grid-cols-4 lg:px-8">
           {[
             ["8", "Main categories"],
@@ -836,6 +836,6 @@ export default function HomeClient({
       </section>
 
       <SubscribeForm />
-    </main>
+    </div>
   );
 }
