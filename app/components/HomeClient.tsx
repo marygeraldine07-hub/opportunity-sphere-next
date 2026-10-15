@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import SubscribeForm from "@/app/components/SubscribeForm";
@@ -164,7 +164,10 @@ function OpportunityCard({ opportunity }: { opportunity: Opportunity }) {
             <img
               src={opportunity.image_url}
               alt={opportunity.title || "Opportunity"}
+              width={800}
+              height={450}
               loading="lazy"
+              decoding="async"
               className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
             />
           ) : (
@@ -301,37 +304,60 @@ export default function HomeClient({
 }) {
   const [opportunities, setOpportunities] =
     useState<Opportunity[]>(initialOpportunities);
+
   const [search, setSearch] = useState("");
-  const [loading, setLoading] = useState(false);
+
+  const [loading, setLoading] = useState(
+    initialOpportunities.length === 0 && !initialError
+  );
+
   const [error, setError] = useState(initialError);
 
   const loadOpportunities = useCallback(async () => {
     setLoading(true);
     setError("");
 
-    const { data, error: fetchError } = await supabase
-      .from("Opportunities")
-      .select(
-        "id,title,organization,category,country,study_level,field,funding,deadline,application_link,image_url,featured,slug,created_at,description"
-      )
-      .order("created_at", { ascending: false })
-      .limit(1000);
+    try {
+      const { data, error: fetchError } = await supabase
+        .from("Opportunities")
+        .select(
+          "id,title,organization,category,country,study_level,field,funding,deadline,application_link,image_url,featured,slug,created_at,description"
+        )
+        .order("created_at", { ascending: false })
+        .limit(1000);
 
-    if (fetchError) {
-      console.error("Could not load opportunities:", fetchError.message);
+      if (fetchError) {
+        console.error("Could not load opportunities:", fetchError.message);
+
+        setError(
+          "We couldn't load opportunities right now. Please try again shortly."
+        );
+
+        setOpportunities([]);
+        return;
+      }
+
+      setOpportunities(
+        ((data || []) as Opportunity[]).filter((item) => Boolean(item.title))
+      );
+    } catch (fetchError) {
+      console.error("Unexpected error loading opportunities:", fetchError);
+
       setError(
         "We couldn't load opportunities right now. Please try again shortly."
       );
-      setOpportunities([]);
-      setLoading(false);
-      return;
-    }
 
-    setOpportunities(
-      ((data || []) as Opportunity[]).filter((item) => Boolean(item.title))
-    );
-    setLoading(false);
+      setOpportunities([]);
+    } finally {
+      setLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    if (initialOpportunities.length === 0) {
+      void loadOpportunities();
+    }
+  }, [initialOpportunities.length, loadOpportunities]);
 
   const normalizedSearch = normalizeSearchText(search);
   const searchTerms = normalizedSearch ? normalizedSearch.split(" ") : [];
@@ -480,7 +506,11 @@ export default function HomeClient({
 
             {normalizedSearch && (
               <div className="mt-3 overflow-hidden rounded-xl bg-white text-slate-900">
-                {searchResults.length > 0 ? (
+                {loading ? (
+                  <p className="p-3 text-sm text-slate-500 sm:p-4">
+                    Loading matching opportunities…
+                  </p>
+                ) : searchResults.length > 0 ? (
                   searchResults.map((item) => (
                     <Link
                       key={item.id}
