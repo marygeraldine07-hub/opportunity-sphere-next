@@ -156,10 +156,7 @@ function getAboutHeading(category: string[] | string | null): string {
     volunteering: "About This Volunteer Opportunity",
   };
 
-  return (
-    headings[normalizedCategory] ||
-    "About This Opportunity"
-  );
+  return headings[normalizedCategory] || "About This Opportunity";
 }
 
 function formatDate(value: string | null): string {
@@ -474,7 +471,8 @@ function getRelatedScore(
 }
 
 async function getRelatedOpportunities(
-  current: Opportunity
+  current: Opportunity,
+  today: string
 ): Promise<RelatedOpportunityRecord[]> {
   const columns =
     "id, title, organization, category, country, study_level, field, funding, deadline, image_url, slug";
@@ -494,7 +492,13 @@ async function getRelatedOpportunities(
   }
 
   return ((data ?? []) as RelatedOpportunityRecord[])
-    .filter((item) => String(item.id) !== String(current.id))
+    // Exclude the current opportunity and all expired records
+    // before calculating relevance or selecting the four cards.
+    .filter(
+      (item) =>
+        String(item.id) !== String(current.id) &&
+        !isOpportunityExpired(item.deadline, today)
+    )
     .map((item) => ({
       opportunity: item,
       score: getRelatedScore(current, item),
@@ -628,10 +632,10 @@ async function OpportunityDetailsContent({ params }: PageProps) {
   const studyLevels = formatList(opportunity.study_level);
   const aboutHeading = getAboutHeading(opportunity.category);
 
-  // Start related content separately so its query does not block
-  // the main opportunity lookup.
+  // Pass today's Nigeria date into the related-opportunities query
+  // so expired records can be excluded before recommendations are chosen.
   const relatedOpportunitiesPromise =
-    getRelatedOpportunities(opportunity);
+    getRelatedOpportunities(opportunity, today);
 
   return (
     <main className="min-h-screen w-full min-w-0 overflow-x-clip bg-gray-50 text-gray-800">
