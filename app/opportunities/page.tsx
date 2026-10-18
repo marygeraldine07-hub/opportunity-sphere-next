@@ -1,3 +1,4 @@
+
 import { createClient } from "@supabase/supabase-js";
 import { Suspense } from "react";
 import OpportunityListing from "@/app/components/OpportunityListing";
@@ -30,10 +31,7 @@ function OpportunitiesLoading() {
 
         <div className="mb-8 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {Array.from({ length: 4 }).map((_, index) => (
-            <div
-              key={index}
-              className="h-12 rounded-lg bg-gray-200"
-            />
+            <div key={index} className="h-12 rounded-lg bg-gray-200" />
           ))}
         </div>
 
@@ -78,18 +76,12 @@ async function OpportunitiesContent() {
         .limit(1000);
 
       if (error) {
-        console.error(
-          "Unable to load opportunities:",
-          error.message
-        );
+        console.error("Unable to load opportunities:", error.message);
       } else {
         opportunities = (data ?? []) as Opportunity[];
       }
     } catch (error) {
-      console.error(
-        "Unexpected error loading opportunities:",
-        error
-      );
+      console.error("Unexpected error loading opportunities:", error);
     }
   }
 
