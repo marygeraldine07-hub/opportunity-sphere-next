@@ -194,27 +194,21 @@ function formatDate(value: string | null): string {
 }
 
 async function getTodayInNigeria(): Promise<string> {
-  // This function must run beneath a Suspense boundary.
   await connection();
 
-  const parts = new Intl.DateTimeFormat("en-GB", {
+  const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Africa/Lagos",
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
   }).formatToParts(new Date());
 
-  const year = parts.find((part) => part.type === "year")?.value;
-  const month = parts.find((part) => part.type === "month")?.value;
-  const day = parts.find((part) => part.type === "day")?.value;
+  const values = Object.fromEntries(
+    parts.map((part) => [part.type, part.value])
+  );
 
-  if (!year || !month || !day) {
-    throw new Error("Unable to determine today's date in Nigeria.");
-  }
-
-  return `${year}-${month}-${day}`;
+  return `${values.year}-${values.month}-${values.day}`;
 }
-
 function isOpportunityExpired(
   deadline: string | null,
   today: string
@@ -481,7 +475,7 @@ async function getRelatedOpportunities(
     .from("Opportunities")
     .select(columns)
     .order("created_at", { ascending: false })
-    .limit(100);
+    .limit(30);
 
   if (error) {
     console.error(
