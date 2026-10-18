@@ -481,7 +481,7 @@ async function getRelatedOpportunities(
     .from("Opportunities")
     .select(columns)
     .order("created_at", { ascending: false })
-    .limit(500);
+    .limit(100);
 
   if (error) {
     console.error(
@@ -618,12 +618,15 @@ async function RelatedOpportunitiesSection({
 
 async function OpportunityDetailsContent({ params }: PageProps) {
   const { id } = await params;
-  const opportunity = await getOpportunityBySlugOrId(id);
+
+  // Run the database lookup and Nigeria date calculation in parallel.
+  const [opportunity, today] = await Promise.all([
+    getOpportunityBySlugOrId(id),
+    getTodayInNigeria(),
+  ]);
 
   if (!opportunity) notFound();
 
-  // This component is rendered inside Suspense below.
-  const today = await getTodayInNigeria();
   const currentYear = Number(today.slice(0, 4));
 
   const expired = isOpportunityExpired(opportunity.deadline, today);
