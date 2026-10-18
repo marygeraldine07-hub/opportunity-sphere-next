@@ -22,6 +22,7 @@ export const metadata: Metadata = {
   verification: {
     other: {
       "purpleads-verification": "cbbe6da1bce2ffa43f35a7a2",
+      "admaven-placement": "BpjaEqdkG",
     },
   },
 
