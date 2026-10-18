@@ -1,3 +1,4 @@
+
 import type { Metadata } from "next";
 import { cacheLife, cacheTag } from "next/cache";
 import { connection } from "next/server";
@@ -8,6 +9,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { supabase } from "@/lib/supabase";
 import SubscribeForm from "@/app/components/SubscribeForm";
+import ExoClickBanner from "@/app/components/ExoClickBanner";
 import { getOpportunityPath } from "@/lib/opportunity-path";
 
 type Opportunity = {
@@ -809,6 +811,9 @@ async function OpportunityDetailsContent({ params }: PageProps) {
                   </p>
                 )}
               </section>
+
+              {/* ExoClick banner: below the description, above the application CTA */}
+              <ExoClickBanner />
 
               {opportunity.application_link &&
                 /^https?:\/\//i.test(
