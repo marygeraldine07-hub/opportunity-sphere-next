@@ -1,5 +1,6 @@
 
 import { createClient } from "@supabase/supabase-js";
+import { unstable_cache } from "next/cache";
 import { Suspense } from "react";
 import OpportunityListing from "@/app/components/OpportunityListing";
 
@@ -20,6 +21,62 @@ type Opportunity = {
   created_at: string | null;
   description: string | null;
 };
+
+type OpportunityRow = Opportunity;
+
+function shortenDescription(
+  description: string | null,
+  maxLength = 180
+): string | null {
+  if (!description) return null;
+
+  const cleaned = description.replace(/\s+/g, " ").trim();
+
+  if (cleaned.length <= maxLength) return cleaned;
+
+  const shortened = cleaned.slice(0, maxLength);
+  const lastSpace = shortened.lastIndexOf(" ");
+  const readable = lastSpace > 120 ? shortened.slice(0, lastSpace) : shortened;
+
+  return `${readable.trimEnd()}…`;
+}
+
+const getCachedOpportunities = unstable_cache(
+  async (): Promise<Opportunity[]> => {
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+
+    if (!supabaseUrl || !supabaseAnonKey) {
+      console.error("Supabase configuration is missing.");
+      return [];
+    }
+
+    const supabase = createClient(supabaseUrl, supabaseAnonKey);
+
+    const { data, error } = await supabase
+      .from("Opportunities")
+      .select(
+        "id, title, organization, category, country, study_level, field, funding, deadline, application_link, image_url, featured, slug, created_at, description"
+      )
+      .order("created_at", { ascending: false })
+      .limit(1000);
+
+    if (error) {
+      console.error("Unable to load opportunities:", error.message);
+      return [];
+    }
+
+    return ((data ?? []) as OpportunityRow[]).map((opportunity) => ({
+      ...opportunity,
+      description: shortenDescription(opportunity.description),
+    }));
+  },
+  ["all-opportunities-listing-v2"],
+  {
+    revalidate: 300,
+    tags: ["opportunities"],
+  }
+);
 
 function OpportunitiesLoading() {
   return (
@@ -58,31 +115,10 @@ function OpportunitiesLoading() {
 async function OpportunitiesContent() {
   let opportunities: Opportunity[] = [];
 
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-
-  if (!supabaseUrl || !supabaseAnonKey) {
-    console.error("Supabase configuration is missing.");
-  } else {
-    try {
-      const supabase = createClient(supabaseUrl, supabaseAnonKey);
-
-      const { data, error } = await supabase
-        .from("Opportunities")
-        .select(
-          "id, title, organization, category, country, study_level, field, funding, deadline, application_link, image_url, featured, slug, created_at, description"
-        )
-        .order("created_at", { ascending: false })
-        .limit(1000);
-
-      if (error) {
-        console.error("Unable to load opportunities:", error.message);
-      } else {
-        opportunities = (data ?? []) as Opportunity[];
-      }
-    } catch (error) {
-      console.error("Unexpected error loading opportunities:", error);
-    }
+  try {
+    opportunities = await getCachedOpportunities();
+  } catch (error) {
+    console.error("Unexpected error loading opportunities:", error);
   }
 
   return (
