@@ -1,3 +1,4 @@
+
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import Script from "next/script";
@@ -16,6 +17,12 @@ export const metadata: Metadata = {
 
   alternates: {
     canonical: "/",
+  },
+
+  verification: {
+    other: {
+      "purpleads-verification": "cbbe6da1bce2ffa43f35a7a2",
+    },
   },
 
   openGraph: {
@@ -45,21 +52,6 @@ export default function RootLayout({
       </head>
 
       <body className="flex min-h-screen flex-col">
-        {/* Infolinks Publisher Configuration */}
-        <Script id="infolinks-config" strategy="afterInteractive">
-          {`
-            var infolinks_pid = 3448657;
-            var infolinks_wsid = 0;
-          `}
-        </Script>
-
-        {/* Infolinks Ad Script */}
-        <Script
-          id="infolinks-main"
-          src="https://resources.infolinks.com/js/infolinks_main.js"
-          strategy="afterInteractive"
-        />
-
         <Suspense
           fallback={<div className="min-h-16" aria-hidden="true" />}
         >
