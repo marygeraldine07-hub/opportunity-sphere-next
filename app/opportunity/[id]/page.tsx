@@ -12,7 +12,6 @@ import SubscribeForm from "@/app/components/SubscribeForm";
 import ExoClickBanner from "@/app/components/ExoClickBanner";
 import { getOpportunityPath } from "@/lib/opportunity-path";
 
-
 type Opportunity = {
   id: string | number;
   title: string;
@@ -99,10 +98,6 @@ function formatList(value: string[] | string | null): string {
   return values.length ? values.join(", ") : "Not specified";
 }
 
-/**
- * Creates a category-specific heading for the description section.
- * Unknown categories use the general "About This Opportunity" heading.
- */
 function getAboutHeading(category: string[] | string | null): string {
   const categories = normalizeArrayValue(category);
 
@@ -116,43 +111,32 @@ function getAboutHeading(category: string[] | string | null): string {
   const headings: Record<string, string> = {
     scholarship: "About This Scholarship",
     scholarships: "About This Scholarship",
-
     grant: "About This Grant",
     grants: "About This Grant",
-
     fellowship: "About This Fellowship",
     fellowships: "About This Fellowship",
-
     internship: "About This Internship",
     internships: "About This Internship",
-
     job: "About This Job",
     jobs: "About This Job",
     employment: "About This Job",
-
     conference: "About This Conference",
     conferences: "About This Conference",
-
     competition: "About This Competition",
     competitions: "About This Competition",
-
     course: "About This Course",
     courses: "About This Course",
     training: "About This Training",
     "course and training": "About This Course and Training",
     "courses and training": "About This Course and Training",
     "course training": "About This Course and Training",
-
     "study abroad": "About This Study Abroad Opportunity",
-
     "phd and research": "About This PhD and Research Opportunity",
     "phd research": "About This PhD and Research Opportunity",
     research: "About This Research Opportunity",
     phd: "About This PhD Opportunity",
-
     "study program": "About This Study Programme",
     "study programme": "About This Study Programme",
-
     "volunteer opportunity": "About This Volunteer Opportunity",
     volunteering: "About This Volunteer Opportunity",
   };
@@ -210,6 +194,7 @@ async function getTodayInNigeria(): Promise<string> {
 
   return `${values.year}-${values.month}-${values.day}`;
 }
+
 function isOpportunityExpired(
   deadline: string | null,
   today: string
@@ -245,7 +230,6 @@ function isOpportunityExpired(
     return false;
   }
 
-  // The deadline remains valid throughout its stated calendar day.
   return deadlineKey < today;
 }
 
@@ -339,7 +323,6 @@ async function getOpportunityBySlugOrId(
     return bySlug as Opportunity;
   }
 
-  // Support legacy links that use a numeric database ID.
   if (!/^\d+$/.test(id)) return null;
 
   const { data: byId, error: idError } = await supabase
@@ -465,10 +448,17 @@ function getRelatedScore(
   return score;
 }
 
-async function getRelatedOpportunities(
-  current: Opportunity,
-  today: string
-): Promise<RelatedOpportunityRecord[]> {
+/**
+ * Optimization: fetch the recent opportunity list once and cache it.
+ * Individual pages still calculate their own relevance and expiry checks.
+ */
+async function getRecentRelatedOpportunityRecords():
+  Promise<RelatedOpportunityRecord[]> {
+  "use cache";
+
+  cacheLife("minutes");
+  cacheTag("opportunities");
+
   const columns =
     "id, title, organization, category, country, study_level, field, funding, deadline, image_url, slug";
 
@@ -480,15 +470,22 @@ async function getRelatedOpportunities(
 
   if (error) {
     console.error(
-      "Error loading related opportunities:",
+      "Error loading recent opportunities for recommendations:",
       error.message
     );
     return [];
   }
 
-  return ((data ?? []) as RelatedOpportunityRecord[])
-    // Exclude the current opportunity and all expired records
-    // before calculating relevance or selecting the four cards.
+  return (data ?? []) as RelatedOpportunityRecord[];
+}
+
+async function getRelatedOpportunities(
+  current: Opportunity,
+  today: string
+): Promise<RelatedOpportunityRecord[]> {
+  const records = await getRecentRelatedOpportunityRecords();
+
+  return records
     .filter(
       (item) =>
         String(item.id) !== String(current.id) &&
@@ -614,7 +611,6 @@ async function RelatedOpportunitiesSection({
 async function OpportunityDetailsContent({ params }: PageProps) {
   const { id } = await params;
 
-  // Run the database lookup and Nigeria date calculation in parallel.
   const [opportunity, today] = await Promise.all([
     getOpportunityBySlugOrId(id),
     getTodayInNigeria(),
@@ -623,15 +619,12 @@ async function OpportunityDetailsContent({ params }: PageProps) {
   if (!opportunity) notFound();
 
   const currentYear = Number(today.slice(0, 4));
-
   const expired = isOpportunityExpired(opportunity.deadline, today);
   const categories = formatList(opportunity.category);
   const fields = formatList(opportunity.field);
   const studyLevels = formatList(opportunity.study_level);
   const aboutHeading = getAboutHeading(opportunity.category);
 
-  // Pass today's Nigeria date into the related-opportunities query
-  // so expired records can be excluded before recommendations are chosen.
   const relatedOpportunitiesPromise =
     getRelatedOpportunities(opportunity, today);
 
@@ -814,7 +807,6 @@ async function OpportunityDetailsContent({ params }: PageProps) {
                 )}
               </section>
 
-              {/* ExoClick banner: below the description, above the application CTA */}
               <ExoClickBanner />
 
               {opportunity.application_link &&
