@@ -12,6 +12,7 @@ import SubscribeForm from "@/app/components/SubscribeForm";
 import ExoClickBanner from "@/app/components/ExoClickBanner";
 import { getOpportunityPath } from "@/lib/opportunity-path";
 
+
 type Opportunity = {
   id: string | number;
   title: string;
