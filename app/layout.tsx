@@ -1,7 +1,7 @@
 
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import Script from "next/script";
+import { Analytics } from "@vercel/analytics/next";
 import { GoogleAnalytics } from "@next/third-parties/google";
 import SiteHeader from "./components/SiteHeader";
 import SiteFooter from "./components/SiteFooter";
@@ -20,13 +20,13 @@ export const metadata: Metadata = {
   },
 
   verification: {
-  other: {
-    "purpleads-verification": "cbbe6da1bce2ffa43f35a7a2",
-    "admaven-placement": "BpjaEqdkG",
-    "6a97888e-site-verification":
-      "0852cdf14c61823e92f3fc189b519bd0",
+    other: {
+      "purpleads-verification": "cbbe6da1bce2ffa43f35a7a2",
+      "admaven-placement": "BpjaEqdkG",
+      "6a97888e-site-verification":
+        "0852cdf14c61823e92f3fc189b519bd0",
+    },
   },
-},
 
   openGraph: {
     title: "Opportunity Sphere | Scholarships, Jobs, Grants & More",
@@ -67,6 +67,9 @@ export default function RootLayout({
 
         {/* Google Analytics */}
         <GoogleAnalytics gaId="G-FMEF97H7VQ" />
+
+        {/* Vercel Web Analytics */}
+        <Analytics />
       </body>
     </html>
   );
