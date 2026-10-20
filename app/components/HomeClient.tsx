@@ -1,9 +1,11 @@
+
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import SubscribeForm from "@/app/components/SubscribeForm";
+import BidvertiserNativeAd from "@/app/components/BidVertiserNativeAd";
 import type { Opportunity } from "@/app/types/opportunity";
 
 const categories = [
@@ -730,6 +732,9 @@ export default function HomeClient({
           </div>
         )}
       </section>
+
+      {/* Bidvertiser native advertisement: between Featured and Latest listings */}
+      <BidvertiserNativeAd />
 
       {listingSections.map((section, index) => {
         const items = currentOpportunities
