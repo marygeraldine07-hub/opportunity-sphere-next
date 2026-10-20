@@ -23,10 +23,7 @@ async function findOpportunity(
   ): Promise<OpportunityRecord | null> => {
     const url = new URL("/rest/v1/Opportunities", supabaseUrl);
 
-    url.searchParams.set(
-      "select",
-      "id,slug,category"
-    );
+    url.searchParams.set("select", "id,slug,category");
     url.searchParams.set(column, `eq.${identifier}`);
     url.searchParams.set("limit", "1");
 
@@ -55,8 +52,7 @@ async function findOpportunity(
       return bySlug;
     }
 
-    // If the old URL contains a numeric database ID,
-    // try looking up the opportunity by its ID.
+    // Support legacy URLs containing a numeric database ID.
     if (/^\d+$/.test(identifier)) {
       return await lookup("id");
     }
@@ -67,7 +63,7 @@ async function findOpportunity(
   }
 }
 
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const identifier = request.nextUrl.pathname
     .split("/")
     .filter(Boolean)

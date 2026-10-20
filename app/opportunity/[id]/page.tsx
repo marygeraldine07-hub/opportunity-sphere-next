@@ -254,6 +254,66 @@ function prepareDescription(description: string): string {
     .trim();
 }
 
+/**
+ * Finds a safe paragraph boundary for inserting the ad into the
+ * opportunity description without splitting headings, lists or tables.
+ *
+ * Prefer inserting after paragraph two. If the description is shorter,
+ * insert after the first paragraph when possible so content remains below
+ * the ad. The original Markdown blocks are otherwise preserved.
+ */
+function splitDescriptionForAd(description: string): {
+  before: string;
+  after: string;
+} {
+  const blocks = description.split(/\n[ \t]*\n/);
+
+  const paragraphIndexes: number[] = [];
+
+  blocks.forEach((block, index) => {
+    const trimmed = block.trim();
+
+    if (!trimmed) return;
+
+    const isStructuredBlock =
+      /^#{1,6}\s/.test(trimmed) ||
+      /^(```|~~~)/.test(trimmed) ||
+      /^>\s?/.test(trimmed) ||
+      /^([-*_])(?:\s*\1){2,}\s*$/.test(trimmed) ||
+      /^([-+*]|\d+[.)])\s/.test(trimmed) ||
+      /^\|/.test(trimmed) ||
+      /^</.test(trimmed);
+
+    if (!isStructuredBlock) {
+      paragraphIndexes.push(index);
+    }
+  });
+
+  // Prefer the second paragraph, leaving the remaining description below.
+  // For shorter descriptions, use the first paragraph if another paragraph
+  // follows. If there is no suitable boundary, leave the description intact.
+  const targetParagraphNumber =
+    paragraphIndexes.length >= 3
+      ? 2
+      : paragraphIndexes.length >= 2
+        ? 1
+        : -1;
+
+  if (targetParagraphNumber < 0) {
+    return {
+      before: description,
+      after: "",
+    };
+  }
+
+  const targetIndex = paragraphIndexes[targetParagraphNumber];
+
+  return {
+    before: blocks.slice(0, targetIndex + 1).join("\n\n").trim(),
+    after: blocks.slice(targetIndex + 1).join("\n\n").trim(),
+  };
+}
+
 function makeSocialDescription(
   description: string | null,
   title: string,
@@ -625,8 +685,37 @@ async function OpportunityDetailsContent({ params }: PageProps) {
   const studyLevels = formatList(opportunity.study_level);
   const aboutHeading = getAboutHeading(opportunity.category);
 
+  const preparedDescription = opportunity.description
+    ? prepareDescription(opportunity.description)
+    : "";
+
+  const descriptionParts = preparedDescription
+    ? splitDescriptionForAd(preparedDescription)
+    : { before: "", after: "" };
+
   const relatedOpportunitiesPromise =
     getRelatedOpportunities(opportunity, today);
+
+  const markdownComponents = {
+    a: ({ href, children }: { href?: string; children?: React.ReactNode }) => {
+      const safeHref =
+        href && /^(https?:\/\/|mailto:|\/|#)/i.test(href);
+
+      if (!safeHref) return <>{children}</>;
+
+      const external = /^https?:\/\//i.test(href);
+
+      return (
+        <a
+          href={href}
+          target={external ? "_blank" : undefined}
+          rel={external ? "noopener noreferrer" : undefined}
+        >
+          {children}
+        </a>
+      );
+    },
+  };
 
   return (
     <main className="min-h-screen w-full min-w-0 overflow-x-clip bg-gray-50 text-gray-800">
@@ -769,45 +858,38 @@ async function OpportunityDetailsContent({ params }: PageProps) {
                   <div className="min-w-0 break-words text-justify text-base leading-7 text-gray-700 [overflow-wrap:anywhere] sm:text-[17px] sm:leading-8 lg:text-lg lg:leading-8 2xl:text-[19px] [&_a]:break-all [&_a]:font-medium [&_a]:text-blue-700 [&_a]:underline [&_h2]:mb-3 [&_h2]:mt-8 [&_h2]:break-words [&_h2]:text-left [&_h2]:text-xl [&_h2]:font-bold [&_h2]:text-gray-900 sm:[&_h2]:text-2xl [&_h3]:mb-2 [&_h3]:mt-6 [&_h3]:break-words [&_h3]:text-left [&_h3]:text-lg [&_h3]:font-bold [&_h3]:text-gray-900 sm:[&_h3]:text-xl [&_li]:mb-3 [&_li]:text-justify [&_ol]:mb-5 [&_ol]:list-decimal [&_ol]:pl-6 sm:[&_ol]:pl-7 [&_p]:mb-5 [&_p]:text-justify [&_strong]:font-bold [&_strong]:text-gray-900 [&_ul]:mb-5 [&_ul]:list-disc [&_ul]:pl-6 sm:[&_ul]:pl-7">
                     <ReactMarkdown
                       remarkPlugins={[remarkGfm]}
-                      components={{
-                        a: ({ href, children }) => {
-                          const safeHref =
-                            href &&
-                            /^(https?:\/\/|mailto:|\/|#)/i.test(href);
-
-                          if (!safeHref) return <>{children}</>;
-
-                          const external = /^https?:\/\//i.test(href);
-
-                          return (
-                            <a
-                              href={href}
-                              target={external ? "_blank" : undefined}
-                              rel={
-                                external
-                                  ? "noopener noreferrer"
-                                  : undefined
-                              }
-                            >
-                              {children}
-                            </a>
-                          );
-                        },
-                      }}
+                      components={markdownComponents}
                     >
-                      {prepareDescription(opportunity.description)}
+                      {descriptionParts.before}
                     </ReactMarkdown>
+
+                    <div className="my-8 w-full min-w-0">
+                      <ExoClickBanner />
+                    </div>
+
+                    {descriptionParts.after && (
+                      <ReactMarkdown
+                        remarkPlugins={[remarkGfm]}
+                        components={markdownComponents}
+                      >
+                        {descriptionParts.after}
+                      </ReactMarkdown>
+                    )}
                   </div>
                 ) : (
-                  <p className="break-words text-justify text-base leading-7 text-gray-600 sm:text-[17px] lg:text-lg">
-                    Detailed information about this opportunity has not
-                    yet been provided. Visit the official application
-                    website for further information.
-                  </p>
+                  <>
+                    <p className="break-words text-justify text-base leading-7 text-gray-600 sm:text-[17px] lg:text-lg">
+                      Detailed information about this opportunity has not
+                      yet been provided. Visit the official application
+                      website for further information.
+                    </p>
+
+                    <div className="my-8 w-full min-w-0">
+                      <ExoClickBanner />
+                    </div>
+                  </>
                 )}
               </section>
-
-              <ExoClickBanner />
 
               {opportunity.application_link &&
                 /^https?:\/\//i.test(
