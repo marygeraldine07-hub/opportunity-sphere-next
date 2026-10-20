@@ -12,26 +12,28 @@ export default function BidVertiserNativeAd() {
       return;
     }
 
-    const callback = Date.now();
-
     const params = {
-      bvwidgetid: `ntv_2107353${callback}`,
+      bvwidgetid: "ntv_2107353",
       bvlinksownid: 2107353,
       rows: 1,
       cols: 1,
       textpos: "below",
-      imagewidth: 150,
+      imagewidth: 350,
       mobilecols: 1,
-      cb: callback,
+      cb: new Date().getTime(),
     };
+
+    params.bvwidgetid = "ntv_2107353" + params.cb;
 
     container.id = params.bvwidgetid;
     container.dataset.loaded = "true";
 
-    const qs = Object.entries(params)
+    const qs = Object.keys(params)
       .map(
-        ([key, value]) =>
-          `${key}=${encodeURIComponent(String(value))}`
+        (key) =>
+          `${key}=${encodeURIComponent(
+            String(params[key as keyof typeof params])
+          )}`
       )
       .join("&");
 
@@ -40,10 +42,12 @@ export default function BidVertiserNativeAd() {
     script.async = true;
 
     const protocol =
-      window.location.protocol === "https:" ? "https" : "http";
+      document.location.protocol === "https:" ? "https" : "http";
 
     script.src =
-      `${protocol}://cdn.hyperpromote.com/bidvertiser/tags/active/bdvws.js?${qs}`;
+      protocol +
+      "://cdn.hyperpromote.com/bidvertiser/tags/active/bdvws.js?" +
+      qs;
 
     container.appendChild(script);
 
