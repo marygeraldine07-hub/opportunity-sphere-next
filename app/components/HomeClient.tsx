@@ -6,6 +6,50 @@ import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import SubscribeForm from "@/app/components/SubscribeForm";
 import BidvertiserNativeAd from "@/app/components/BidVertiserNativeAd";
+
+function LeaderboardBannerAd() {
+  useEffect(() => {
+    // The provider's script creates the banner inside this container.
+    const container = document.getElementById("opportunity-sphere-leaderboard-ad");
+    if (!container || container.dataset.loaded === "true") return;
+
+    container.dataset.loaded = "true";
+
+    const optionsScript = document.createElement("script");
+    optionsScript.type = "text/javascript";
+    optionsScript.text = `atOptions = {
+      'key': '7850832c97427c3dcbda7c91a0e37efb',
+      'format': 'iframe',
+      'height': 90,
+      'width': 728,
+      'params': {}
+    };`;
+
+    const adScript = document.createElement("script");
+    adScript.type = "text/javascript";
+    adScript.src = "https://bauval.org/22/7850832c97427c3dcbda7c91a0e37efb";
+    adScript.async = true;
+
+    container.appendChild(optionsScript);
+    container.appendChild(adScript);
+  }, []);
+
+  return (
+    <section
+      aria-label="Advertisement"
+      className="hidden sm:block border-y border-slate-100 bg-white px-4 py-5 sm:py-6"
+    >
+      <div className="mx-auto flex w-full max-w-7xl justify-center overflow-hidden">
+        <div
+          id="opportunity-sphere-leaderboard-ad"
+          className="min-h-[90px] w-[728px] max-w-full overflow-hidden"
+          style={{ minWidth: "728px" }}
+        />
+      </div>
+    </section>
+  );
+}
+
 import type { Opportunity } from "@/app/types/opportunity";
 
 const categories = [
@@ -733,8 +777,11 @@ export default function HomeClient({
         )}
       </section>
 
-      {/* Bidvertiser native advertisement: between Featured and Latest listings */}
+      {/* Existing Bidvertiser native ad remains in its original position. */}
       <BidvertiserNativeAd />
+
+      {/* 728x90 leaderboard banner: between Featured and Latest listings; hidden on small screens. */}
+      <LeaderboardBannerAd />
 
       {listingSections.map((section, index) => {
         const items = currentOpportunities
