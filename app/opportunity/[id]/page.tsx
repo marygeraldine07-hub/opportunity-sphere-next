@@ -53,6 +53,9 @@ const SITE_NAME = "Opportunity Sphere";
 const OPPORTUNITY_COLUMNS =
   "id, title, organization, category, country, study_level, field, funding, deadline, application_link, image_url, description, slug, created_at";
 
+const ADSTERRA_SMARTLINK =
+  "https://asiafilm.org/4/f71c587d697dc4e51e7412b75b72fc70";
+
 function normalizeArrayValue(value: unknown): string[] {
   const result: string[] = [];
 
@@ -141,7 +144,9 @@ function getAboutHeading(category: string[] | string | null): string {
     volunteering: "About This Volunteer Opportunity",
   };
 
-  return normalizedCategory ? headings[normalizedCategory] || "About This Opportunity" : "About This Opportunity";
+  return normalizedCategory
+    ? headings[normalizedCategory] || "About This Opportunity"
+    : "About This Opportunity";
 }
 
 function formatDate(value: string | null): string {
@@ -780,7 +785,7 @@ async function OpportunityDetailsContent({ params }: PageProps) {
                 </div>
               )}
 
-              <section className="mb-10 min-w-0">
+              <section className="mb-8 min-w-0">
                 <h2 className="mb-5 break-words text-xl font-bold text-gray-900 sm:text-2xl">
                   {aboutHeading}
                 </h2>
@@ -803,11 +808,12 @@ async function OpportunityDetailsContent({ params }: PageProps) {
                 )}
               </section>
 
+              {/* Official application link appears first */}
               {opportunity.application_link &&
                 /^https?:\/\//i.test(
                   opportunity.application_link.trim()
                 ) && (
-                  <div className="min-w-0">
+                  <div className="mb-8 min-w-0 border-b border-gray-200 pb-7">
                     {expired ? (
                       <div
                         aria-disabled="true"
@@ -824,6 +830,9 @@ async function OpportunityDetailsContent({ params }: PageProps) {
                         className="inline-flex max-w-full items-center justify-center rounded-lg bg-blue-700 px-5 py-3 text-center font-semibold text-white transition hover:bg-blue-800 sm:px-6"
                       >
                         Visit Official Application Website
+                        <span aria-hidden="true" className="ml-2">
+                          ↗
+                        </span>
                       </a>
                     )}
 
@@ -834,6 +843,38 @@ async function OpportunityDetailsContent({ params }: PageProps) {
                     </p>
                   </div>
                 )}
+
+              {/* Adsterra SmartLink appears below the official application link */}
+              <div className="mb-2 mt-2 border-t border-gray-200 pt-6">
+                <div className="max-w-xl rounded-xl border border-gray-200 bg-gray-50 p-4 sm:p-5">
+                  <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">
+                    Sponsored
+                  </p>
+
+                  <h3 className="text-lg font-bold text-gray-900">
+                    Discover Sponsored Offers
+                  </h3>
+
+                  <p className="mt-2 text-sm leading-6 text-gray-600">
+                    Explore third-party sponsored offers. This link is
+                    separate from the official opportunity and its
+                    application process. Review the destination carefully
+                    before proceeding.
+                  </p>
+
+                  <a
+                    href={ADSTERRA_SMARTLINK}
+                    target="_blank"
+                    rel="sponsored nofollow noopener noreferrer"
+                    className="mt-4 inline-flex max-w-full items-center justify-center rounded-lg border border-gray-300 bg-white px-5 py-3 text-center font-semibold text-gray-800 transition hover:bg-gray-100"
+                  >
+                    Explore Sponsored Offers
+                    <span aria-hidden="true" className="ml-2">
+                      ↗
+                    </span>
+                  </a>
+                </div>
+              </div>
             </div>
           </article>
 
@@ -939,7 +980,7 @@ async function OpportunityDetailsContent({ params }: PageProps) {
           </Link>
         </div>
 
-        {/* Adsterra native ad: moved to the very bottom of the page content. */}
+        {/* Adsterra native ad: kept at the bottom of the page content. */}
         <div className="mt-8 w-full min-w-0 overflow-hidden">
           <Script
             id="opportunity-sphere-adsterra-native"
