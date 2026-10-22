@@ -856,10 +856,7 @@ async function OpportunityDetailsContent({ params }: PageProps) {
                   </h3>
 
                   <p className="mt-2 text-sm leading-6 text-gray-600">
-                    Explore third-party sponsored offers. This link is
-                    separate from the official opportunity and its
-                    application process. Review the destination carefully
-                    before proceeding.
+                    Discover sponsored apps and special offers. Explore available apps and offers, and review the details before proceeding.
                   </p>
 
                   <a
