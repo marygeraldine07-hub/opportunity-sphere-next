@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -30,172 +31,7 @@ type OpportunityListingProps = {
 
 type SortOption = "newest" | "oldest" | "deadline";
 
-type BannerConfig = {
-  key: string;
-  width: number;
-  height: number;
-};
-
-declare global {
-  interface Window {
-    atOptions?: {
-      key: string;
-      format: string;
-      height: number;
-      width: number;
-      params: Record<string, never>;
-    };
-  }
-}
-
 const PAGE_SIZE = 12;
-
-const BANNERS: BannerConfig[] = [
-  {
-    key: "b6a28e6d5b680672ddd8e68360ce86b0",
-    width: 320,
-    height: 50,
-  },
-  {
-    key: "7850832c97427c3dcbda7c91a0e37efb",
-    width: 728,
-    height: 90,
-  },
-  {
-    key: "2f5dbc2e2f02843f7168aea8c7fc3612",
-    width: 300,
-    height: 250,
-  },
-];
-
-const NATIVE_KEY = "ab811a7d5016db8ecb81fd00af4d016a";
-
-// Queue banner loading because all three banner scripts use window.atOptions.
-let adScriptQueue: Promise<void> = Promise.resolve();
-
-function enqueueAdScript(task: () => Promise<void>) {
-  adScriptQueue = adScriptQueue.then(task, task);
-  return adScriptQueue;
-}
-
-function AdsterraBanner({ config }: { config: BannerConfig }) {
-  const slotRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    const slot = slotRef.current;
-    if (!slot) return;
-
-    let cancelled = false;
-
-    void enqueueAdScript(async () => {
-      if (cancelled || !slot.isConnected) return;
-      if (slot.dataset.adLoaded === "true") return;
-
-      slot.dataset.adLoaded = "true";
-
-      window.atOptions = {
-        key: config.key,
-        format: "iframe",
-        height: config.height,
-        width: config.width,
-        params: {},
-      };
-
-      const script = document.createElement("script");
-      script.type = "text/javascript";
-      script.async = false;
-      script.src = `https://bauval.org/22/${config.key}`;
-
-      await new Promise<void>((resolve) => {
-        script.onload = () => resolve();
-        script.onerror = () => {
-          console.error("Adsterra banner failed to load:", config.key);
-          resolve();
-        };
-
-        slot.appendChild(script);
-      });
-    });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [config.key, config.width, config.height]);
-
-  return (
-    <div
-      className="col-span-full flex w-full min-w-0 justify-center overflow-hidden py-3"
-      aria-label="Advertisement"
-    >
-      <div
-        ref={slotRef}
-        className="flex min-w-0 max-w-full items-center justify-center overflow-hidden"
-        style={{
-          width: `min(${config.width}px, 100%)`,
-          minHeight: config.height,
-        }}
-      />
-    </div>
-  );
-}
-
-function AdsterraNativeAd() {
-  const containerRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    const container = containerRef.current;
-    if (!container) return;
-
-    let cancelled = false;
-
-    void enqueueAdScript(
-      () =>
-        new Promise<void>((resolve) => {
-          if (cancelled || !container.isConnected) {
-            resolve();
-            return;
-          }
-
-          if (container.dataset.adLoaded === "true") {
-            resolve();
-            return;
-          }
-
-          container.dataset.adLoaded = "true";
-
-          const script = document.createElement("script");
-          script.async = true;
-          script.setAttribute("data-cfasync", "false");
-          script.src = `https://bauval.org/21/${NATIVE_KEY}`;
-
-          script.onload = () => resolve();
-          script.onerror = () => {
-            console.error("Adsterra native ad failed to load.");
-            resolve();
-          };
-
-          container.appendChild(script);
-        })
-    );
-
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  return (
-    <div
-      className="mx-auto my-6 w-full max-w-3xl min-w-0"
-      aria-label="Advertisement"
-    >
-      <div
-        id={`container-${NATIVE_KEY}`}
-        ref={containerRef}
-        className="min-h-0 w-full min-w-0"
-      />
-    </div>
-  );
-}
 
 const CATEGORIES = [
   { label: "Scholarships", value: "scholarship", href: "/scholarships" },
@@ -820,192 +656,167 @@ export default function OpportunityListing({
             ))}
           </div>
         ) : visibleOpportunities.length > 0 ? (
-          <>
-            <div className="grid w-full min-w-0 grid-cols-1 items-stretch gap-5 sm:grid-cols-2 lg:grid-cols-3">
-              {visibleOpportunities.map((opportunity, index) => {
-                const expired = isExpired(opportunity, today);
-                const categoryNames = normalizeArrayValue(opportunity.category);
-                const studyLevels = normalizeArrayValue(opportunity.study_level);
-                const fields = normalizeArrayValue(opportunity.field);
-                const addedDate = formatAddedDate(opportunity.created_at);
-                const opportunityUrl = getOpportunityUrl(opportunity);
+          <div className="grid w-full min-w-0 grid-cols-1 items-stretch gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {visibleOpportunities.map((opportunity) => {
+              const expired = isExpired(opportunity, today);
+              const categoryNames = normalizeArrayValue(opportunity.category);
+              const studyLevels = normalizeArrayValue(opportunity.study_level);
+              const fields = normalizeArrayValue(opportunity.field);
+              const addedDate = formatAddedDate(opportunity.created_at);
+              const opportunityUrl = getOpportunityUrl(opportunity);
 
-                return (
-                  <div key={opportunity.id} className="contents">
-                    <article className="flex h-full w-full min-w-0 flex-col overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm transition duration-200 hover:-translate-y-0.5 hover:border-blue-200 hover:shadow-md">
-                      <Link
-                        href={opportunityUrl}
-                        aria-label={`View opportunity: ${opportunity.title}`}
-                        className="group flex h-full min-w-0 flex-col rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600"
-                      >
-                        <div className="relative isolate h-36 shrink-0 overflow-hidden bg-gradient-to-br from-blue-900 via-blue-800 to-indigo-900 sm:h-40">
-                          {opportunity.image_url ? (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img
-                              src={opportunity.image_url}
-                              alt=""
-                              loading="lazy"
-                              decoding="async"
-                              className="absolute inset-0 h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]"
-                            />
-                          ) : (
-                            <div
-                              className="absolute inset-0 flex items-center justify-center"
+              return (
+                <article
+                  key={opportunity.id}
+                  className="flex h-full w-full min-w-0 flex-col overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm transition duration-200 hover:-translate-y-0.5 hover:border-blue-200 hover:shadow-md"
+                >
+                  <Link
+                    href={opportunityUrl}
+                    aria-label={`View opportunity: ${opportunity.title}`}
+                    className="group flex h-full min-w-0 flex-col rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600"
+                  >
+                    <div className="relative isolate h-36 shrink-0 overflow-hidden bg-gradient-to-br from-blue-900 via-blue-800 to-indigo-900 sm:h-40">
+                      {opportunity.image_url ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={opportunity.image_url}
+                          alt=""
+                          loading="lazy"
+                          decoding="async"
+                          className="absolute inset-0 h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]"
+                        />
+                      ) : (
+                        <div
+                          className="absolute inset-0 flex items-center justify-center"
+                          aria-hidden="true"
+                        >
+                          <span className="text-5xl opacity-70">🎓</span>
+                        </div>
+                      )}
+
+                      <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/50 via-black/5 to-black/80" />
+
+                      <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-2 p-3">
+                        {categoryNames.length > 0 ? (
+                          <span className="max-w-[72%] truncate rounded-full border border-white/30 bg-black/40 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-white backdrop-blur-sm">
+                            {categoryNames[0]}
+                          </span>
+                        ) : (
+                          <span />
+                        )}
+
+                        <div className="flex max-w-[50%] flex-wrap justify-end gap-1">
+                          {opportunity.featured && (
+                            <span className="rounded-full bg-amber-400 px-2 py-1 text-[10px] font-bold text-amber-950 shadow-sm">
+                              Featured
+                            </span>
+                          )}
+
+                          {expired && (
+                            <span className="rounded-full bg-red-600 px-2 py-1 text-[10px] font-bold text-white shadow-sm">
+                              Closed
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 p-3">
+                        <div className="min-w-0">
+                          {opportunity.funding && (
+                            <span className="inline-block max-w-full truncate rounded-md border border-white/25 bg-white/15 px-2.5 py-1 text-xs font-semibold text-white backdrop-blur-sm">
+                              {opportunity.funding}
+                            </span>
+                          )}
+                        </div>
+
+                        {opportunity.deadline && (
+                          <span
+                            className={`max-w-[65%] shrink-0 truncate rounded-md px-2 py-1 text-[10px] font-bold ${
+                              expired
+                                ? "bg-red-600 text-white"
+                                : "bg-white text-gray-900"
+                            }`}
+                          >
+                            {expired ? "Closed" : "Deadline"}:{" "}
+                            {formatDeadline(opportunity.deadline)}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex min-w-0 flex-1 flex-col p-4">
+                      {addedDate && (
+                        <p className="mb-2 text-[11px] font-medium text-gray-400">
+                          Added {addedDate}
+                        </p>
+                      )}
+
+                      <h2 className="line-clamp-2 min-h-[2.75rem] break-words text-base font-bold leading-[1.375rem] text-gray-900 transition group-hover:text-blue-700">
+                        {opportunity.title}
+                      </h2>
+
+                      {opportunity.organization && (
+                        <p className="mt-1.5 line-clamp-1 break-words text-xs font-medium text-gray-500">
+                          {opportunity.organization}
+                        </p>
+                      )}
+
+                      {opportunity.description && (
+                        <p className="mt-2 line-clamp-2 break-words text-xs leading-5 text-gray-600">
+                          {opportunity.description}
+                        </p>
+                      )}
+
+                      <div className="mt-3 space-y-1.5 border-t border-gray-100 pt-3 text-xs">
+                        {opportunity.country && (
+                          <p className="flex min-w-0 items-start gap-1.5">
+                            <span
+                              className="shrink-0 text-gray-400"
                               aria-hidden="true"
                             >
-                              <span className="text-5xl opacity-70">🎓</span>
-                            </div>
-                          )}
+                              📍
+                            </span>
+                            <span className="min-w-0 break-words text-gray-700">
+                              {opportunity.country}
+                            </span>
+                          </p>
+                        )}
 
-                          <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/50 via-black/5 to-black/80" />
+                        {studyLevels.length > 0 && (
+                          <p className="flex min-w-0 items-start gap-1.5">
+                            <span
+                              className="shrink-0 text-gray-400"
+                              aria-hidden="true"
+                            >
+                              🎓
+                            </span>
+                            <span className="min-w-0 break-words text-gray-700">
+                              {studyLevels.slice(0, 2).join(", ")}
+                            </span>
+                          </p>
+                        )}
 
-                          <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-2 p-3">
-                            {categoryNames.length > 0 ? (
-                              <span className="max-w-[72%] truncate rounded-full border border-white/30 bg-black/40 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-white backdrop-blur-sm">
-                                {categoryNames[0]}
-                              </span>
-                            ) : (
-                              <span />
-                            )}
-
-                            <div className="flex max-w-[50%] flex-wrap justify-end gap-1">
-                              {opportunity.featured && (
-                                <span className="rounded-full bg-amber-400 px-2 py-1 text-[10px] font-bold text-amber-950 shadow-sm">
-                                  Featured
-                                </span>
-                              )}
-
-                              {expired && (
-                                <span className="rounded-full bg-red-600 px-2 py-1 text-[10px] font-bold text-white shadow-sm">
-                                  Closed
-                                </span>
-                              )}
-                            </div>
-                          </div>
-
-                          <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 p-3">
-                            <div className="min-w-0">
-                              {opportunity.funding && (
-                                <span className="inline-block max-w-full truncate rounded-md border border-white/25 bg-white/15 px-2.5 py-1 text-xs font-semibold text-white backdrop-blur-sm">
-                                  {opportunity.funding}
-                                </span>
-                              )}
-                            </div>
-
-                            {opportunity.deadline && (
-                              <span
-                                className={`max-w-[65%] shrink-0 truncate rounded-md px-2 py-1 text-[10px] font-bold ${
-                                  expired
-                                    ? "bg-red-600 text-white"
-                                    : "bg-white text-gray-900"
-                                }`}
-                              >
-                                {expired ? "Closed" : "Deadline"}:{" "}
-                                {formatDeadline(opportunity.deadline)}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-
-                        <div className="flex min-w-0 flex-1 flex-col p-4">
-                          {addedDate && (
-                            <p className="mb-2 text-[11px] font-medium text-gray-400">
-                              Added {addedDate}
-                            </p>
-                          )}
-
-                          <h2 className="line-clamp-2 min-h-[2.75rem] break-words text-base font-bold leading-[1.375rem] text-gray-900 transition group-hover:text-blue-700">
-                            {opportunity.title}
-                          </h2>
-
-                          {opportunity.organization && (
-                            <p className="mt-1.5 line-clamp-1 break-words text-xs font-medium text-gray-500">
-                              {opportunity.organization}
-                            </p>
-                          )}
-
-                          {opportunity.description && (
-                            <p className="mt-2 line-clamp-2 break-words text-xs leading-5 text-gray-600">
-                              {opportunity.description}
-                            </p>
-                          )}
-
-                          <div className="mt-3 space-y-1.5 border-t border-gray-100 pt-3 text-xs">
-                            {opportunity.country && (
-                              <p className="flex min-w-0 items-start gap-1.5">
-                                <span
-                                  className="shrink-0 text-gray-400"
-                                  aria-hidden="true"
-                                >
-                                  📍
-                                </span>
-                                <span className="min-w-0 break-words text-gray-700">
-                                  {opportunity.country}
-                                </span>
-                              </p>
-                            )}
-
-                            {studyLevels.length > 0 && (
-                              <p className="flex min-w-0 items-start gap-1.5">
-                                <span
-                                  className="shrink-0 text-gray-400"
-                                  aria-hidden="true"
-                                >
-                                  🎓
-                                </span>
-                                <span className="min-w-0 break-words text-gray-700">
-                                  {studyLevels.slice(0, 2).join(", ")}
-                                </span>
-                              </p>
-                            )}
-
-                            {fields.length > 0 && (
-                              <p className="flex min-w-0 items-start gap-1.5">
-                                <span
-                                  className="shrink-0 text-gray-400"
-                                  aria-hidden="true"
-                                >
-                                  ◈
-                                </span>
-                                <span className="min-w-0 break-words text-gray-600">
-                                  {fields.slice(0, 2).join(", ")}
-                                  {fields.length > 2 ? "…" : ""}
-                                </span>
-                              </p>
-                            )}
-                          </div>
-                        </div>
-                      </Link>
-                    </article>
-
-                    {/* Adsterra 320 x 50: after opportunity 3 */}
-                    {index === 2 && visibleOpportunities.length >= 3 && (
-                      <AdsterraBanner
-                        config={BANNERS[0]}
-                      />
-                    )}
-
-                    {/* Adsterra 728 x 90: after opportunity 6 */}
-                    {index === 5 && visibleOpportunities.length >= 6 && (
-                      <AdsterraBanner
-                        config={BANNERS[1]}
-                      />
-                    )}
-
-                    {/* Adsterra 300 x 250: after opportunity 9 */}
-                    {index === 8 && visibleOpportunities.length >= 9 && (
-                      <AdsterraBanner
-                        config={BANNERS[2]}
-                      />
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Adsterra native ad: below the cards, before pagination */}
-            <AdsterraNativeAd />
-          </>
+                        {fields.length > 0 && (
+                          <p className="flex min-w-0 items-start gap-1.5">
+                            <span
+                              className="shrink-0 text-gray-400"
+                              aria-hidden="true"
+                            >
+                              ◈
+                            </span>
+                            <span className="min-w-0 break-words text-gray-600">
+                              {fields.slice(0, 2).join(", ")}
+                              {fields.length > 2 ? "…" : ""}
+                            </span>
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  </Link>
+                </article>
+              );
+            })}
+          </div>
         ) : (
           <div className="rounded-2xl border border-gray-200 bg-white px-5 py-14 text-center">
             <p className="text-4xl" aria-hidden="true">

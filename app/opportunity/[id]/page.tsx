@@ -9,13 +9,6 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { supabase } from "@/lib/supabase";
 import SubscribeForm from "@/app/components/SubscribeForm";
-import ExoClickBanner from "@/app/components/ExoClickBanner";
-import {
-  AdsterraBanner320x50,
-  AdsterraBanner728x90,
-  AdsterraBanner300x250,
-  AdsterraNativeAd,
-} from "@/app/components/AdsterraAds";
 import { getOpportunityPath } from "@/lib/opportunity-path";
 
 type Opportunity = {
@@ -258,59 +251,6 @@ function prepareDescription(description: string): string {
     .replace(/\s{2,}\*\*([^*\n]+)\*\*\s{2,}/g, "\n\n## $1\n\n")
     .replace(/\s+-\s+(?=\S)/g, "\n- ")
     .trim();
-}
-
-/**
- * Splits Markdown at a safe paragraph boundary for the existing
- * ExoClick placement. Headings, lists, tables and code blocks are
- * not selected as insertion points.
- */
-function splitDescriptionForAd(description: string): {
-  before: string;
-  after: string;
-} {
-  const blocks = description.split(/\n[ \t]*\n/);
-  const paragraphIndexes: number[] = [];
-
-  blocks.forEach((block, index) => {
-    const trimmed = block.trim();
-
-    if (!trimmed) return;
-
-    const isStructuredBlock =
-      /^#{1,6}\s/.test(trimmed) ||
-      /^(```|~~~)/.test(trimmed) ||
-      /^>\s?/.test(trimmed) ||
-      /^([-*_])(?:\s*\1){2,}\s*$/.test(trimmed) ||
-      /^([-+*]|\d+[.)])\s/.test(trimmed) ||
-      /^\|/.test(trimmed) ||
-      /^</.test(trimmed);
-
-    if (!isStructuredBlock) {
-      paragraphIndexes.push(index);
-    }
-  });
-
-  const targetParagraphNumber =
-    paragraphIndexes.length >= 3
-      ? 2
-      : paragraphIndexes.length >= 2
-        ? 1
-        : -1;
-
-  if (targetParagraphNumber < 0) {
-    return {
-      before: description,
-      after: "",
-    };
-  }
-
-  const targetIndex = paragraphIndexes[targetParagraphNumber];
-
-  return {
-    before: blocks.slice(0, targetIndex + 1).join("\n\n").trim(),
-    after: blocks.slice(targetIndex + 1).join("\n\n").trim(),
-  };
 }
 
 function makeSocialDescription(
@@ -681,10 +621,6 @@ async function OpportunityDetailsContent({ params }: PageProps) {
     ? prepareDescription(opportunity.description)
     : "";
 
-  const descriptionParts = preparedDescription
-    ? splitDescriptionForAd(preparedDescription)
-    : { before: "", after: "" };
-
   const relatedOpportunitiesPromise =
     getRelatedOpportunities(opportunity, today);
 
@@ -836,17 +772,6 @@ async function OpportunityDetailsContent({ params }: PageProps) {
                 </div>
               </div>
 
-              {/* Ad 1 and Ad 2: side by side on wide screens. */}
-              <div className="my-6 grid w-full min-w-0 grid-cols-1 items-start justify-items-center gap-4 lg:grid-cols-2">
-                <div className="flex w-full min-w-0 justify-center overflow-hidden">
-                  <AdsterraBanner320x50 />
-                </div>
-
-                <div className="flex w-full min-w-0 justify-center overflow-hidden">
-                  <AdsterraBanner300x250 />
-                </div>
-              </div>
-
               {opportunity.image_url && (
                 <div className="mb-8 w-full min-w-0">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -869,40 +794,17 @@ async function OpportunityDetailsContent({ params }: PageProps) {
                       remarkPlugins={[remarkGfm]}
                       components={markdownComponents}
                     >
-                      {descriptionParts.before}
+                      {preparedDescription}
                     </ReactMarkdown>
-
-                    {/* Existing ExoClick placement retained inside the description. */}
-                    <div className="my-8 w-full min-w-0">
-                      <ExoClickBanner />
-                    </div>
-
-                    {descriptionParts.after && (
-                      <ReactMarkdown
-                        remarkPlugins={[remarkGfm]}
-                        components={markdownComponents}
-                      >
-                        {descriptionParts.after}
-                      </ReactMarkdown>
-                    )}
                   </div>
                 ) : (
-                  <>
-                    <p className="break-words text-justify text-base leading-7 text-gray-600 sm:text-[17px] lg:text-lg">
-                      Detailed information about this opportunity has not
-                      yet been provided. Visit the official application
-                      website for further information.
-                    </p>
-
-                    <div className="my-8 w-full min-w-0">
-                      <ExoClickBanner />
-                    </div>
-                  </>
+                  <p className="break-words text-justify text-base leading-7 text-gray-600 sm:text-[17px] lg:text-lg">
+                    Detailed information about this opportunity has not
+                    yet been provided. Visit the official application
+                    website for further information.
+                  </p>
                 )}
               </section>
-
-              {/* Native placement, after the description and before applying. */}
-              <AdsterraNativeAd />
 
               {opportunity.application_link &&
                 /^https?:\/\//i.test(
@@ -993,11 +895,6 @@ async function OpportunityDetailsContent({ params }: PageProps) {
               </ul>
             </div>
           </aside>
-        </div>
-
-        {/* Ad 4: 728 × 90 banner, before related listings. */}
-        <div className="my-8 w-full min-w-0 overflow-hidden">
-          <AdsterraBanner728x90 />
         </div>
 
         <Suspense fallback={null}>
