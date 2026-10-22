@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { cacheLife, cacheTag } from "next/cache";
 import { connection } from "next/server";
 import Link from "next/link";
+import Script from "next/script";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import ReactMarkdown from "react-markdown";
@@ -140,7 +141,7 @@ function getAboutHeading(category: string[] | string | null): string {
     volunteering: "About This Volunteer Opportunity",
   };
 
-  return headings[normalizedCategory] || "About This Opportunity";
+  return normalizedCategory ? headings[normalizedCategory] || "About This Opportunity" : "About This Opportunity";
 }
 
 function formatDate(value: string | null): string {
@@ -150,11 +151,7 @@ function formatDate(value: string | null): string {
 
   if (dateOnly) {
     const [, year, month, day] = dateOnly;
-    const date = new Date(
-      Number(year),
-      Number(month) - 1,
-      Number(day)
-    );
+    const date = new Date(Number(year), Number(month) - 1, Number(day));
 
     if (Number.isNaN(date.getTime())) return value;
 
@@ -940,6 +937,18 @@ async function OpportunityDetailsContent({ params }: PageProps) {
           >
             ← Back to all opportunities
           </Link>
+        </div>
+
+        {/* Adsterra native ad: moved to the very bottom of the page content. */}
+        <div className="mt-8 w-full min-w-0 overflow-hidden">
+          <Script
+            id="opportunity-sphere-adsterra-native"
+            src="https://bauval.org/21/ab811a7d5016db8ecb81fd00af4d016a"
+            strategy="afterInteractive"
+            async
+            data-cfasync="false"
+          />
+          <div id="container-ab811a7d5016db8ecb81fd00af4d016a" />
         </div>
       </div>
 
