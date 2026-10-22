@@ -30,58 +30,168 @@ type OpportunityListingProps = {
 
 type SortOption = "newest" | "oldest" | "deadline";
 
+type BannerConfig = {
+  key: string;
+  width: number;
+  height: number;
+};
+
+declare global {
+  interface Window {
+    atOptions?: {
+      key: string;
+      format: string;
+      height: number;
+      width: number;
+      params: Record<string, never>;
+    };
+  }
+}
+
 const PAGE_SIZE = 12;
 
-/**
- * Adsterra 320x50 banner.
- * Scripts are injected after mounting to avoid server-side execution.
- */
-function AdsterraBanner() {
-  const adContainerRef = useRef<HTMLDivElement | null>(null);
+const BANNERS: BannerConfig[] = [
+  {
+    key: "b6a28e6d5b680672ddd8e68360ce86b0",
+    width: 320,
+    height: 50,
+  },
+  {
+    key: "7850832c97427c3dcbda7c91a0e37efb",
+    width: 728,
+    height: 90,
+  },
+  {
+    key: "2f5dbc2e2f02843f7168aea8c7fc3612",
+    width: 300,
+    height: 250,
+  },
+];
+
+const NATIVE_KEY = "ab811a7d5016db8ecb81fd00af4d016a";
+
+// Queue banner loading because all three banner scripts use window.atOptions.
+let adScriptQueue: Promise<void> = Promise.resolve();
+
+function enqueueAdScript(task: () => Promise<void>) {
+  adScriptQueue = adScriptQueue.then(task, task);
+  return adScriptQueue;
+}
+
+function AdsterraBanner({ config }: { config: BannerConfig }) {
+  const slotRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    const container = adContainerRef.current;
+    const slot = slotRef.current;
+    if (!slot) return;
 
-    if (!container || container.dataset.adLoaded === "true") {
-      return;
-    }
+    let cancelled = false;
 
-    container.dataset.adLoaded = "true";
+    void enqueueAdScript(async () => {
+      if (cancelled || !slot.isConnected) return;
+      if (slot.dataset.adLoaded === "true") return;
 
-    const optionsScript = document.createElement("script");
-    optionsScript.type = "text/javascript";
-    optionsScript.text = `window.atOptions = {
-      key: "b6a28e6d5b680672ddd8e68360ce86b0",
-      format: "iframe",
-      height: 50,
-      width: 320,
-      params: {}
-    };`;
+      slot.dataset.adLoaded = "true";
 
-    const adScript = document.createElement("script");
-    adScript.type = "text/javascript";
-    adScript.src =
-      "https://bauval.org/22/b6a28e6d5b680672ddd8e68360ce86b0";
-    adScript.async = true;
+      window.atOptions = {
+        key: config.key,
+        format: "iframe",
+        height: config.height,
+        width: config.width,
+        params: {},
+      };
 
-    container.appendChild(optionsScript);
-    container.appendChild(adScript);
+      const script = document.createElement("script");
+      script.type = "text/javascript";
+      script.async = false;
+      script.src = `https://bauval.org/22/${config.key}`;
+
+      await new Promise<void>((resolve) => {
+        script.onload = () => resolve();
+        script.onerror = () => {
+          console.error("Adsterra banner failed to load:", config.key);
+          resolve();
+        };
+
+        slot.appendChild(script);
+      });
+    });
 
     return () => {
-      container.replaceChildren();
-      delete container.dataset.adLoaded;
+      cancelled = true;
+    };
+  }, [config.key, config.width, config.height]);
+
+  return (
+    <div
+      className="col-span-full flex w-full min-w-0 justify-center overflow-hidden py-3"
+      aria-label="Advertisement"
+    >
+      <div
+        ref={slotRef}
+        className="flex min-w-0 max-w-full items-center justify-center overflow-hidden"
+        style={{
+          width: `min(${config.width}px, 100%)`,
+          minHeight: config.height,
+        }}
+      />
+    </div>
+  );
+}
+
+function AdsterraNativeAd() {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    let cancelled = false;
+
+    void enqueueAdScript(
+      () =>
+        new Promise<void>((resolve) => {
+          if (cancelled || !container.isConnected) {
+            resolve();
+            return;
+          }
+
+          if (container.dataset.adLoaded === "true") {
+            resolve();
+            return;
+          }
+
+          container.dataset.adLoaded = "true";
+
+          const script = document.createElement("script");
+          script.async = true;
+          script.setAttribute("data-cfasync", "false");
+          script.src = `https://bauval.org/21/${NATIVE_KEY}`;
+
+          script.onload = () => resolve();
+          script.onerror = () => {
+            console.error("Adsterra native ad failed to load.");
+            resolve();
+          };
+
+          container.appendChild(script);
+        })
+    );
+
+    return () => {
+      cancelled = true;
     };
   }, []);
 
   return (
     <div
-      className="col-span-full flex min-w-0 justify-center py-3"
+      className="mx-auto my-6 w-full max-w-3xl min-w-0"
       aria-label="Advertisement"
     >
       <div
-        ref={adContainerRef}
-        className="flex h-[50px] w-[320px] max-w-full items-center justify-center overflow-hidden"
-        style={{ minHeight: 50 }}
+        id={`container-${NATIVE_KEY}`}
+        ref={containerRef}
+        className="min-h-0 w-full min-w-0"
       />
     </div>
   );
@@ -136,7 +246,7 @@ function normalizeArrayValue(value: unknown): string[] {
           .filter(Boolean);
       }
     } catch {
-      // Treat invalid JSON as ordinary text.
+      // Keep non-JSON values as ordinary text.
     }
   }
 
@@ -153,9 +263,7 @@ function categoryMatches(
 ): boolean {
   const selected = normalize(selectedCategory);
 
-  if (!selected || selected === "all") {
-    return true;
-  }
+  if (!selected || selected === "all") return true;
 
   const categories = getCategoryValues(opportunity.category);
 
@@ -225,27 +333,16 @@ function getTodayInNigeria(): string {
 }
 
 function getDeadlineDate(deadline?: string | null): string | null {
-  if (!deadline) {
-    return null;
-  }
+  if (!deadline?.trim()) return null;
 
   const value = deadline.trim();
-
-  if (!value) {
-    return null;
-  }
-
   const match = value.match(/^(\d{4})-(\d{2})-(\d{2})/);
 
-  if (match) {
-    return `${match[1]}-${match[2]}-${match[3]}`;
-  }
+  if (match) return `${match[1]}-${match[2]}-${match[3]}`;
 
   const parsed = new Date(value);
 
-  if (Number.isNaN(parsed.getTime())) {
-    return null;
-  }
+  if (Number.isNaN(parsed.getTime())) return null;
 
   return [
     parsed.getFullYear(),
@@ -255,32 +352,22 @@ function getDeadlineDate(deadline?: string | null): string | null {
 }
 
 function isExpired(opportunity: Opportunity, today: string): boolean {
-  if (!today) {
-    return false;
-  }
+  if (!today) return false;
 
   const deadline = getDeadlineDate(opportunity.deadline);
-
   return deadline !== null && deadline < today;
 }
 
 function formatDeadline(deadline?: string | null): string {
-  if (!deadline) {
-    return "Not specified";
-  }
+  if (!deadline) return "Not specified";
 
   const deadlineDate = getDeadlineDate(deadline);
-
-  if (!deadlineDate) {
-    return deadline;
-  }
+  if (!deadlineDate) return deadline;
 
   const [year, month, day] = deadlineDate.split("-").map(Number);
   const parsed = new Date(year, month - 1, day, 12);
 
-  if (Number.isNaN(parsed.getTime())) {
-    return deadline;
-  }
+  if (Number.isNaN(parsed.getTime())) return deadline;
 
   return parsed.toLocaleDateString("en-GB", {
     day: "numeric",
@@ -290,15 +377,10 @@ function formatDeadline(deadline?: string | null): string {
 }
 
 function formatAddedDate(createdAt?: string | null): string {
-  if (!createdAt) {
-    return "";
-  }
+  if (!createdAt) return "";
 
   const date = new Date(createdAt);
-
-  if (Number.isNaN(date.getTime())) {
-    return "";
-  }
+  if (Number.isNaN(date.getTime())) return "";
 
   return date.toLocaleDateString("en-GB", {
     day: "numeric",
@@ -318,11 +400,9 @@ export default function OpportunityListing({
   const [opportunities, setOpportunities] = useState<Opportunity[]>(
     initialOpportunities ?? []
   );
-
   const [loading, setLoading] = useState(
     initialOpportunities === undefined
   );
-
   const [error, setError] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedCountry, setSelectedCountry] = useState("all");
@@ -362,9 +442,7 @@ export default function OpportunityListing({
         .order("created_at", { ascending: false })
         .limit(1000);
 
-      if (cancelled) {
-        return;
-      }
+      if (cancelled) return;
 
       if (queryError) {
         console.error("Error loading opportunities:", queryError);
@@ -389,10 +467,7 @@ export default function OpportunityListing({
 
     opportunities.forEach((opportunity) => {
       const country = opportunity.country?.trim();
-
-      if (country) {
-        unique.add(country);
-      }
+      if (country) unique.add(country);
     });
 
     return Array.from(unique).sort((a, b) => a.localeCompare(b));
@@ -403,16 +478,12 @@ export default function OpportunityListing({
     const searchWords = normalizedSearch.split(/\s+/).filter(Boolean);
 
     return opportunities.filter((opportunity) => {
-      if (!categoryMatches(opportunity, category)) {
-        return false;
-      }
+      if (!categoryMatches(opportunity, category)) return false;
 
       const expired = isExpired(opportunity, today);
 
-      // Keep expired records searchable, but hide them from normal browsing.
-      if (expired && !normalizedSearch) {
-        return false;
-      }
+      // Expired records remain searchable, but are hidden from normal browsing.
+      if (expired && !normalizedSearch) return false;
 
       if (
         selectedCountry !== "all" &&
@@ -465,31 +536,20 @@ export default function OpportunityListing({
 
     if (sortBy === "oldest") {
       result.sort((a, b) => {
-        const dateA = a.created_at
-          ? new Date(a.created_at).getTime()
-          : 0;
-        const dateB = b.created_at
-          ? new Date(b.created_at).getTime()
-          : 0;
-
+        const dateA = a.created_at ? new Date(a.created_at).getTime() : 0;
+        const dateB = b.created_at ? new Date(b.created_at).getTime() : 0;
         return dateA - dateB;
       });
     } else if (sortBy === "deadline") {
       result.sort((a, b) => {
         const deadlineA = getDeadlineDate(a.deadline) ?? "9999-12-31";
         const deadlineB = getDeadlineDate(b.deadline) ?? "9999-12-31";
-
         return deadlineA.localeCompare(deadlineB);
       });
     } else {
       result.sort((a, b) => {
-        const dateA = a.created_at
-          ? new Date(a.created_at).getTime()
-          : 0;
-        const dateB = b.created_at
-          ? new Date(b.created_at).getTime()
-          : 0;
-
+        const dateA = a.created_at ? new Date(a.created_at).getTime() : 0;
+        const dateB = b.created_at ? new Date(b.created_at).getTime() : 0;
         return dateB - dateA;
       });
     }
@@ -505,10 +565,7 @@ export default function OpportunityListing({
   const visibleOpportunities = useMemo(() => {
     const startIndex = (currentPage - 1) * PAGE_SIZE;
 
-    return sortedOpportunities.slice(
-      startIndex,
-      startIndex + PAGE_SIZE
-    );
+    return sortedOpportunities.slice(startIndex, startIndex + PAGE_SIZE);
   }, [sortedOpportunities, currentPage]);
 
   useEffect(() => {
@@ -519,7 +576,6 @@ export default function OpportunityListing({
     setCurrentPage((page) => Math.min(page, totalPages));
   }, [totalPages]);
 
-  // Show a heading that matches the category selected for this page.
   const normalizedCategory = normalize(category);
   const categoryInfo = CATEGORIES.find(
     (item) =>
@@ -545,9 +601,7 @@ export default function OpportunityListing({
   function goToPage(page: number) {
     const nextPage = Math.max(1, Math.min(totalPages, page));
 
-    if (nextPage === currentPage) {
-      return;
-    }
+    if (nextPage === currentPage) return;
 
     setCurrentPage(nextPage);
 
@@ -749,11 +803,11 @@ export default function OpportunityListing({
         )}
 
         {loading ? (
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          <div className="grid w-full grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {Array.from({ length: 8 }).map((_, index) => (
               <div
                 key={index}
-                className="overflow-hidden rounded-xl border border-gray-200 bg-white"
+                className="w-full min-w-0 overflow-hidden rounded-xl border border-gray-200 bg-white"
               >
                 <div className="h-36 animate-pulse bg-gray-200 sm:h-40" />
                 <div className="space-y-3 p-4">
@@ -766,174 +820,192 @@ export default function OpportunityListing({
             ))}
           </div>
         ) : visibleOpportunities.length > 0 ? (
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {visibleOpportunities.map((opportunity, index) => {
-              const expired = isExpired(opportunity, today);
-              const categoryNames = normalizeArrayValue(opportunity.category);
-              const studyLevels = normalizeArrayValue(opportunity.study_level);
-              const fields = normalizeArrayValue(opportunity.field);
-              const addedDate = formatAddedDate(opportunity.created_at);
-              const opportunityUrl = getOpportunityUrl(opportunity);
+          <>
+            <div className="grid w-full min-w-0 grid-cols-1 items-stretch gap-5 sm:grid-cols-2 lg:grid-cols-3">
+              {visibleOpportunities.map((opportunity, index) => {
+                const expired = isExpired(opportunity, today);
+                const categoryNames = normalizeArrayValue(opportunity.category);
+                const studyLevels = normalizeArrayValue(opportunity.study_level);
+                const fields = normalizeArrayValue(opportunity.field);
+                const addedDate = formatAddedDate(opportunity.created_at);
+                const opportunityUrl = getOpportunityUrl(opportunity);
 
-              return (
-                <div key={opportunity.id} className="contents">
-                  <article className="group flex h-full min-w-0 flex-col overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm transition duration-200 hover:-translate-y-0.5 hover:border-blue-200 hover:shadow-md">
-                    <Link
-                      href={opportunityUrl}
-                      aria-label={`View opportunity: ${opportunity.title}`}
-                      className="flex h-full min-w-0 flex-col rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600"
-                    >
-                      {/* Compact thumbnail with opportunity details overlaid. */}
-                      <div className="relative isolate h-36 shrink-0 overflow-hidden bg-gradient-to-br from-blue-900 via-blue-800 to-indigo-900 sm:h-40">
-                        {opportunity.image_url ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img
-                            src={opportunity.image_url}
-                            alt=""
-                            loading="lazy"
-                            decoding="async"
-                            className="absolute inset-0 h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]"
-                          />
-                        ) : (
-                          <div
-                            className="absolute inset-0 flex items-center justify-center"
-                            aria-hidden="true"
-                          >
-                            <span className="text-5xl opacity-70">🎓</span>
-                          </div>
-                        )}
-
-                        <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/50 via-black/5 to-black/80" />
-
-                        <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-2 p-3">
-                          {categoryNames.length > 0 ? (
-                            <span className="max-w-[72%] truncate rounded-full border border-white/30 bg-black/40 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-white backdrop-blur-sm">
-                              {categoryNames[0]}
-                            </span>
+                return (
+                  <div key={opportunity.id} className="contents">
+                    <article className="flex h-full w-full min-w-0 flex-col overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm transition duration-200 hover:-translate-y-0.5 hover:border-blue-200 hover:shadow-md">
+                      <Link
+                        href={opportunityUrl}
+                        aria-label={`View opportunity: ${opportunity.title}`}
+                        className="group flex h-full min-w-0 flex-col rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600"
+                      >
+                        <div className="relative isolate h-36 shrink-0 overflow-hidden bg-gradient-to-br from-blue-900 via-blue-800 to-indigo-900 sm:h-40">
+                          {opportunity.image_url ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={opportunity.image_url}
+                              alt=""
+                              loading="lazy"
+                              decoding="async"
+                              className="absolute inset-0 h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]"
+                            />
                           ) : (
-                            <span />
-                          )}
-
-                          <div className="flex max-w-[50%] flex-wrap justify-end gap-1">
-                            {opportunity.featured && (
-                              <span className="rounded-full bg-amber-400 px-2 py-1 text-[10px] font-bold text-amber-950 shadow-sm">
-                                Featured
-                              </span>
-                            )}
-
-                            {expired && (
-                              <span className="rounded-full bg-red-600 px-2 py-1 text-[10px] font-bold text-white shadow-sm">
-                                Closed
-                              </span>
-                            )}
-                          </div>
-                        </div>
-
-                        <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 p-3">
-                          <div className="min-w-0">
-                            {opportunity.funding && (
-                              <span className="inline-block max-w-full truncate rounded-md border border-white/25 bg-white/15 px-2.5 py-1 text-xs font-semibold text-white backdrop-blur-sm">
-                                {opportunity.funding}
-                              </span>
-                            )}
-                          </div>
-
-                          {opportunity.deadline && (
-                            <span
-                              className={`max-w-[65%] shrink-0 truncate rounded-md px-2 py-1 text-[10px] font-bold ${
-                                expired
-                                  ? "bg-red-600 text-white"
-                                  : "bg-white text-gray-900"
-                              }`}
+                            <div
+                              className="absolute inset-0 flex items-center justify-center"
+                              aria-hidden="true"
                             >
-                              {expired ? "Closed" : "Deadline"}:{" "}
-                              {formatDeadline(opportunity.deadline)}
-                            </span>
+                              <span className="text-5xl opacity-70">🎓</span>
+                            </div>
                           )}
+
+                          <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/50 via-black/5 to-black/80" />
+
+                          <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-2 p-3">
+                            {categoryNames.length > 0 ? (
+                              <span className="max-w-[72%] truncate rounded-full border border-white/30 bg-black/40 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-white backdrop-blur-sm">
+                                {categoryNames[0]}
+                              </span>
+                            ) : (
+                              <span />
+                            )}
+
+                            <div className="flex max-w-[50%] flex-wrap justify-end gap-1">
+                              {opportunity.featured && (
+                                <span className="rounded-full bg-amber-400 px-2 py-1 text-[10px] font-bold text-amber-950 shadow-sm">
+                                  Featured
+                                </span>
+                              )}
+
+                              {expired && (
+                                <span className="rounded-full bg-red-600 px-2 py-1 text-[10px] font-bold text-white shadow-sm">
+                                  Closed
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 p-3">
+                            <div className="min-w-0">
+                              {opportunity.funding && (
+                                <span className="inline-block max-w-full truncate rounded-md border border-white/25 bg-white/15 px-2.5 py-1 text-xs font-semibold text-white backdrop-blur-sm">
+                                  {opportunity.funding}
+                                </span>
+                              )}
+                            </div>
+
+                            {opportunity.deadline && (
+                              <span
+                                className={`max-w-[65%] shrink-0 truncate rounded-md px-2 py-1 text-[10px] font-bold ${
+                                  expired
+                                    ? "bg-red-600 text-white"
+                                    : "bg-white text-gray-900"
+                                }`}
+                              >
+                                {expired ? "Closed" : "Deadline"}:{" "}
+                                {formatDeadline(opportunity.deadline)}
+                              </span>
+                            )}
+                          </div>
                         </div>
-                      </div>
 
-                      <div className="flex min-w-0 flex-1 flex-col p-4">
-                        {addedDate && (
-                          <p className="mb-2 text-[11px] font-medium text-gray-400">
-                            Added {addedDate}
-                          </p>
-                        )}
-
-                        <h2 className="line-clamp-2 min-h-[2.75rem] break-words text-base font-bold leading-[1.375rem] text-gray-900 transition group-hover:text-blue-700">
-                          {opportunity.title}
-                        </h2>
-
-                        {opportunity.organization && (
-                          <p className="mt-1.5 line-clamp-1 break-words text-xs font-medium text-gray-500">
-                            {opportunity.organization}
-                          </p>
-                        )}
-
-                        {opportunity.description && (
-                          <p className="mt-2 line-clamp-2 break-words text-xs leading-5 text-gray-600">
-                            {opportunity.description}
-                          </p>
-                        )}
-
-                        <div className="mt-3 space-y-1.5 border-t border-gray-100 pt-3 text-xs">
-                          {opportunity.country && (
-                            <p className="flex min-w-0 items-start gap-1.5">
-                              <span
-                                className="shrink-0 text-gray-400"
-                                aria-hidden="true"
-                              >
-                                📍
-                              </span>
-                              <span className="min-w-0 break-words text-gray-700">
-                                {opportunity.country}
-                              </span>
+                        <div className="flex min-w-0 flex-1 flex-col p-4">
+                          {addedDate && (
+                            <p className="mb-2 text-[11px] font-medium text-gray-400">
+                              Added {addedDate}
                             </p>
                           )}
 
-                          {studyLevels.length > 0 && (
-                            <p className="flex min-w-0 items-start gap-1.5">
-                              <span
-                                className="shrink-0 text-gray-400"
-                                aria-hidden="true"
-                              >
-                                🎓
-                              </span>
-                              <span className="min-w-0 break-words text-gray-700">
-                                {studyLevels.slice(0, 2).join(", ")}
-                              </span>
+                          <h2 className="line-clamp-2 min-h-[2.75rem] break-words text-base font-bold leading-[1.375rem] text-gray-900 transition group-hover:text-blue-700">
+                            {opportunity.title}
+                          </h2>
+
+                          {opportunity.organization && (
+                            <p className="mt-1.5 line-clamp-1 break-words text-xs font-medium text-gray-500">
+                              {opportunity.organization}
                             </p>
                           )}
 
-                          {fields.length > 0 && (
-                            <p className="flex min-w-0 items-start gap-1.5">
-                              <span
-                                className="shrink-0 text-gray-400"
-                                aria-hidden="true"
-                              >
-                                ◈
-                              </span>
-                              <span className="min-w-0 break-words text-gray-600">
-                                {fields.slice(0, 2).join(", ")}
-                                {fields.length > 2 ? "…" : ""}
-                              </span>
+                          {opportunity.description && (
+                            <p className="mt-2 line-clamp-2 break-words text-xs leading-5 text-gray-600">
+                              {opportunity.description}
                             </p>
                           )}
+
+                          <div className="mt-3 space-y-1.5 border-t border-gray-100 pt-3 text-xs">
+                            {opportunity.country && (
+                              <p className="flex min-w-0 items-start gap-1.5">
+                                <span
+                                  className="shrink-0 text-gray-400"
+                                  aria-hidden="true"
+                                >
+                                  📍
+                                </span>
+                                <span className="min-w-0 break-words text-gray-700">
+                                  {opportunity.country}
+                                </span>
+                              </p>
+                            )}
+
+                            {studyLevels.length > 0 && (
+                              <p className="flex min-w-0 items-start gap-1.5">
+                                <span
+                                  className="shrink-0 text-gray-400"
+                                  aria-hidden="true"
+                                >
+                                  🎓
+                                </span>
+                                <span className="min-w-0 break-words text-gray-700">
+                                  {studyLevels.slice(0, 2).join(", ")}
+                                </span>
+                              </p>
+                            )}
+
+                            {fields.length > 0 && (
+                              <p className="flex min-w-0 items-start gap-1.5">
+                                <span
+                                  className="shrink-0 text-gray-400"
+                                  aria-hidden="true"
+                                >
+                                  ◈
+                                </span>
+                                <span className="min-w-0 break-words text-gray-600">
+                                  {fields.slice(0, 2).join(", ")}
+                                  {fields.length > 2 ? "…" : ""}
+                                </span>
+                              </p>
+                            )}
+                          </div>
                         </div>
-                      </div>
-                    </Link>
-                  </article>
+                      </Link>
+                    </article>
 
-                  {index === 3 &&
-                  visibleOpportunities.length > 4 &&
-                  pathname !== "/opportunities" &&
-                  pathname !== "/" ? (
-                    <AdsterraBanner />
-                  ) : null}
-                </div>
-              );
-            })}
-          </div>
+                    {/* Adsterra 320 x 50: after opportunity 3 */}
+                    {index === 2 && visibleOpportunities.length >= 3 && (
+                      <AdsterraBanner
+                        config={BANNERS[0]}
+                      />
+                    )}
+
+                    {/* Adsterra 728 x 90: after opportunity 6 */}
+                    {index === 5 && visibleOpportunities.length >= 6 && (
+                      <AdsterraBanner
+                        config={BANNERS[1]}
+                      />
+                    )}
+
+                    {/* Adsterra 300 x 250: after opportunity 9 */}
+                    {index === 8 && visibleOpportunities.length >= 9 && (
+                      <AdsterraBanner
+                        config={BANNERS[2]}
+                      />
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Adsterra native ad: below the cards, before pagination */}
+            <AdsterraNativeAd />
+          </>
         ) : (
           <div className="rounded-2xl border border-gray-200 bg-white px-5 py-14 text-center">
             <p className="text-4xl" aria-hidden="true">

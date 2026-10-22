@@ -10,6 +10,12 @@ import remarkGfm from "remark-gfm";
 import { supabase } from "@/lib/supabase";
 import SubscribeForm from "@/app/components/SubscribeForm";
 import ExoClickBanner from "@/app/components/ExoClickBanner";
+import {
+  AdsterraBanner320x50,
+  AdsterraBanner728x90,
+  AdsterraBanner300x250,
+  AdsterraNativeAd,
+} from "@/app/components/AdsterraAds";
 import { getOpportunityPath } from "@/lib/opportunity-path";
 
 type Opportunity = {
@@ -255,19 +261,15 @@ function prepareDescription(description: string): string {
 }
 
 /**
- * Finds a safe paragraph boundary for inserting the ad into the
- * opportunity description without splitting headings, lists or tables.
- *
- * Prefer inserting after paragraph two. If the description is shorter,
- * insert after the first paragraph when possible so content remains below
- * the ad. The original Markdown blocks are otherwise preserved.
+ * Splits Markdown at a safe paragraph boundary for the existing
+ * ExoClick placement. Headings, lists, tables and code blocks are
+ * not selected as insertion points.
  */
 function splitDescriptionForAd(description: string): {
   before: string;
   after: string;
 } {
   const blocks = description.split(/\n[ \t]*\n/);
-
   const paragraphIndexes: number[] = [];
 
   blocks.forEach((block, index) => {
@@ -289,9 +291,6 @@ function splitDescriptionForAd(description: string): {
     }
   });
 
-  // Prefer the second paragraph, leaving the remaining description below.
-  // For shorter descriptions, use the first paragraph if another paragraph
-  // follows. If there is no suitable boundary, leave the description intact.
   const targetParagraphNumber =
     paragraphIndexes.length >= 3
       ? 2
@@ -355,9 +354,6 @@ function getAbsoluteImageUrl(
   }
 }
 
-/**
- * Cached lookup shared by generateMetadata and the page itself.
- */
 async function getOpportunityBySlugOrId(
   id: string
 ): Promise<Opportunity | null> {
@@ -508,10 +504,6 @@ function getRelatedScore(
   return score;
 }
 
-/**
- * Optimization: fetch the recent opportunity list once and cache it.
- * Individual pages still calculate their own relevance and expiry checks.
- */
 async function getRecentRelatedOpportunityRecords():
   Promise<RelatedOpportunityRecord[]> {
   "use cache";
@@ -697,7 +689,13 @@ async function OpportunityDetailsContent({ params }: PageProps) {
     getRelatedOpportunities(opportunity, today);
 
   const markdownComponents = {
-    a: ({ href, children }: { href?: string; children?: React.ReactNode }) => {
+    a: ({
+      href,
+      children,
+    }: {
+      href?: string;
+      children?: React.ReactNode;
+    }) => {
       const safeHref =
         href && /^(https?:\/\/|mailto:|\/|#)/i.test(href);
 
@@ -838,6 +836,17 @@ async function OpportunityDetailsContent({ params }: PageProps) {
                 </div>
               </div>
 
+              {/* Ad 1 and Ad 2: side by side on wide screens. */}
+              <div className="my-6 grid w-full min-w-0 grid-cols-1 items-start justify-items-center gap-4 lg:grid-cols-2">
+                <div className="flex w-full min-w-0 justify-center overflow-hidden">
+                  <AdsterraBanner320x50 />
+                </div>
+
+                <div className="flex w-full min-w-0 justify-center overflow-hidden">
+                  <AdsterraBanner300x250 />
+                </div>
+              </div>
+
               {opportunity.image_url && (
                 <div className="mb-8 w-full min-w-0">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -855,7 +864,7 @@ async function OpportunityDetailsContent({ params }: PageProps) {
                 </h2>
 
                 {opportunity.description ? (
-                  <div className="min-w-0 break-words text-justify text-base leading-7 text-gray-700 [overflow-wrap:anywhere] sm:text-[17px] sm:leading-8 lg:text-lg lg:leading-8 2xl:text-[19px] [&_a]:break-all [&_a]:font-medium [&_a]:text-blue-700 [&_a]:underline [&_h2]:mb-3 [&_h2]:mt-8 [&_h2]:break-words [&_h2]:text-left [&_h2]:text-xl [&_h2]:font-bold [&_h2]:text-gray-900 sm:[&_h2]:text-2xl [&_h3]:mb-2 [&_h3]:mt-6 [&_h3]:break-words [&_h3]:text-left [&_h3]:text-lg [&_h3]:font-bold [&_h3]:text-gray-900 sm:[&_h3]:text-xl [&_li]:mb-3 [&_li]:text-justify [&_ol]:mb-5 [&_ol]:list-decimal [&_ol]:pl-6 sm:[&_ol]:pl-7 [&_p]:mb-5 [&_p]:text-justify [&_strong]:font-bold [&_strong]:text-gray-900 [&_ul]:mb-5 [&_ul]:list-disc [&_ul]:pl-6 sm:[&_ul]:pl-7">
+                  <div className="opportunity-description min-w-0 break-words text-justify text-base leading-7 text-gray-700 [overflow-wrap:anywhere] sm:text-[17px] sm:leading-8 lg:text-lg lg:leading-8 2xl:text-[19px]">
                     <ReactMarkdown
                       remarkPlugins={[remarkGfm]}
                       components={markdownComponents}
@@ -863,6 +872,7 @@ async function OpportunityDetailsContent({ params }: PageProps) {
                       {descriptionParts.before}
                     </ReactMarkdown>
 
+                    {/* Existing ExoClick placement retained inside the description. */}
                     <div className="my-8 w-full min-w-0">
                       <ExoClickBanner />
                     </div>
@@ -890,6 +900,9 @@ async function OpportunityDetailsContent({ params }: PageProps) {
                   </>
                 )}
               </section>
+
+              {/* Native placement, after the description and before applying. */}
+              <AdsterraNativeAd />
 
               {opportunity.application_link &&
                 /^https?:\/\//i.test(
@@ -982,6 +995,11 @@ async function OpportunityDetailsContent({ params }: PageProps) {
           </aside>
         </div>
 
+        {/* Ad 4: 728 × 90 banner, before related listings. */}
+        <div className="my-8 w-full min-w-0 overflow-hidden">
+          <AdsterraBanner728x90 />
+        </div>
+
         <Suspense fallback={null}>
           <RelatedOpportunitiesSection
             opportunitiesPromise={relatedOpportunitiesPromise}
@@ -1064,6 +1082,7 @@ function OpportunityLoadingFallback() {
     >
       <div className="mx-auto max-w-7xl animate-pulse">
         <div className="mb-8 h-5 w-48 rounded bg-gray-200" />
+
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           <div className="space-y-5 rounded-2xl border border-gray-200 bg-white p-6 lg:col-span-8">
             <div className="h-4 w-32 rounded bg-gray-200" />
@@ -1075,6 +1094,7 @@ function OpportunityLoadingFallback() {
             <div className="h-4 w-full rounded bg-gray-100" />
             <div className="h-4 w-3/4 rounded bg-gray-100" />
           </div>
+
           <div className="space-y-5 lg:col-span-4">
             <div className="h-52 rounded-2xl border border-gray-200 bg-white" />
             <div className="h-44 rounded-2xl border border-gray-200 bg-white" />
