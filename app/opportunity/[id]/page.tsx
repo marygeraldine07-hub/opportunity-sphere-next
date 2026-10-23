@@ -1,3 +1,4 @@
+
 import type { Metadata } from "next";
 import { cacheLife, cacheTag } from "next/cache";
 import { connection } from "next/server";
@@ -84,13 +85,14 @@ function normalizeArrayValue(value: unknown): string[] {
         return;
       }
     } catch {
-      // The value is ordinary text rather than JSON.
+      // Ordinary text rather than JSON.
     }
 
     result.push(text);
   }
 
   flatten(value);
+
   return Array.from(new Set(result));
 }
 
@@ -166,6 +168,7 @@ function formatDate(value: string | null): string {
   }
 
   const date = new Date(value);
+
   if (Number.isNaN(date.getTime())) return value;
 
   return new Intl.DateTimeFormat("en", {
@@ -206,6 +209,7 @@ function isOpportunityExpired(
     deadlineKey = value.slice(0, 10);
   } else {
     const date = new Date(value);
+
     if (Number.isNaN(date.getTime())) return false;
 
     deadlineKey = new Intl.DateTimeFormat("en-CA", {
@@ -239,6 +243,7 @@ function normaliseValues(value: string[] | string | null): string[] {
 
 function countMatches(first: string[], second: string[]): number {
   const secondValues = new Set(second);
+
   return new Set(first.filter((value) => secondValues.has(value))).size;
 }
 
@@ -291,82 +296,6 @@ function getAbsoluteImageUrl(
   }
 }
 
-/**
- * Splits the description after the second actual prose paragraph.
- * Headings, bullet lists and tables do not count as paragraphs.
- * If there is only one prose paragraph, the ads follow that paragraph.
- *
- * This version avoids the ES2018 regular-expression "s" flag.
- */
-function splitDescriptionAfterParagraphs(description: string): {
-  beforeAds: string;
-  afterAds: string;
-} {
-  const blocks = description
-    .trim()
-    .split(/\n\s*\n+/)
-    .map((block) => block.trim())
-    .filter(Boolean);
-
-  if (blocks.length === 0) {
-    return {
-      beforeAds: "",
-      afterAds: "",
-    };
-  }
-
-  // [\s\S] matches all characters, including line breaks.
-  // This avoids using the ES2018 /s regular-expression flag.
-  const headingOnly =
-    /^(?:#{1,6}\s+[\s\S]+|(?:\*\*|__)[^*_]+(?:\*\*|__))$/;
-
-  const listOrTable =
-    /^(?:[-*+]\s+|\d+[.)]\s+|>\s?|(?:\|.*\|)\s*$)/;
-
-  let paragraphCount = 0;
-  let insertionIndex = -1;
-
-  // Prefer placing ads after the second prose paragraph.
-  for (let i = 0; i < blocks.length; i++) {
-    const block = blocks[i];
-
-    if (headingOnly.test(block) || listOrTable.test(block)) {
-      continue;
-    }
-
-    paragraphCount++;
-
-    if (paragraphCount === 2) {
-      insertionIndex = i + 1;
-      break;
-    }
-  }
-
-  // If there are fewer than two prose paragraphs, use the first.
-  if (insertionIndex === -1) {
-    for (let i = 0; i < blocks.length; i++) {
-      const block = blocks[i];
-
-      if (headingOnly.test(block) || listOrTable.test(block)) {
-        continue;
-      }
-
-      insertionIndex = i + 1;
-      break;
-    }
-  }
-
-  // If there are no ordinary paragraphs, retain all content.
-  if (insertionIndex === -1) {
-    insertionIndex = blocks.length;
-  }
-
-  return {
-    beforeAds: blocks.slice(0, insertionIndex).join("\n\n"),
-    afterAds: blocks.slice(insertionIndex).join("\n\n"),
-  };
-}
-
 async function getOpportunityBySlugOrId(
   id: string
 ): Promise<Opportunity | null> {
@@ -388,7 +317,9 @@ async function getOpportunityBySlugOrId(
     );
   }
 
-  if (bySlug) return bySlug as Opportunity;
+  if (bySlug) {
+    return bySlug as Opportunity;
+  }
 
   if (!/^\d+$/.test(id)) return null;
 
@@ -671,163 +602,6 @@ async function RelatedOpportunitiesSection({
   );
 }
 
-/**
- * Adsterra native banner.
- * The container stays within the article width on mobile.
- * The CSS encourages banner content to remain on a single compact row.
- */
-function AdsterraNativeAd() {
-  return (
-    <div className="my-5 w-full min-w-0 overflow-hidden">
-      <div
-        id="container-ab811a7d5016db8ecb81fd00af4d016a"
-        className="adsterra-native-container"
-      />
-
-      <Script
-        id="opportunity-sphere-adsterra-native"
-        src="https://bauval.org/21/ab811a7d5016db8ecb81fd00af4d016a"
-        strategy="afterInteractive"
-        async
-        data-cfasync="false"
-      />
-
-      <style>{`
-        .adsterra-native-container {
-          display: block;
-          width: 100%;
-          max-width: 100%;
-          min-width: 0;
-          overflow: hidden;
-          box-sizing: border-box;
-          contain: layout;
-        }
-
-        .adsterra-native-container *,
-        .adsterra-native-container *::before,
-        .adsterra-native-container *::after {
-          box-sizing: border-box !important;
-          max-width: 100% !important;
-        }
-
-        .adsterra-native-container img {
-          display: block;
-          max-width: 100% !important;
-          height: auto !important;
-          object-fit: cover;
-        }
-
-        .adsterra-native-container iframe {
-          display: block;
-          width: 100% !important;
-          max-width: 100% !important;
-          border: 0;
-        }
-
-        .adsterra-native-container a {
-          overflow-wrap: anywhere;
-          word-break: normal;
-        }
-
-        @media (max-width: 640px) {
-          .adsterra-native-container {
-            width: 100% !important;
-            max-width: 100% !important;
-            margin-left: 0 !important;
-            margin-right: 0 !important;
-            padding: 0 !important;
-          }
-
-          /* Keep injected ad cards in two columns where possible. */
-          .adsterra-native-container > div {
-            display: grid !important;
-            grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-            align-items: start !important;
-            gap: 8px !important;
-            width: 100% !important;
-            min-width: 0 !important;
-            margin: 0 !important;
-            padding: 0 !important;
-          }
-
-          /* Keep each individual ad item inside its column. */
-          .adsterra-native-container > div > *,
-          .adsterra-native-container > div > a,
-          .adsterra-native-container > div > article {
-            width: 100% !important;
-            min-width: 0 !important;
-            max-width: 100% !important;
-            margin: 0 !important;
-            overflow: hidden !important;
-          }
-
-          .adsterra-native-container img {
-            width: 100% !important;
-            max-width: 100% !important;
-            height: auto !important;
-            max-height: 120px !important;
-            object-fit: cover;
-          }
-
-          .adsterra-native-container a,
-          .adsterra-native-container p,
-          .adsterra-native-container span,
-          .adsterra-native-container div {
-            min-width: 0 !important;
-            overflow-wrap: anywhere !important;
-          }
-
-          .adsterra-native-container iframe {
-            width: 100% !important;
-            max-width: 100% !important;
-          }
-        }
-
-        @media (max-width: 360px) {
-          .adsterra-native-container > div {
-            gap: 6px !important;
-          }
-        }
-      `}</style>
-    </div>
-  );
-}
-/**
- * SmartLink promotion shown after the opening About paragraphs.
- */
-function AdsterraSmartLink() {
-  return (
-    <div className="my-6 min-w-0 border-y border-gray-200 py-5">
-      <div className="w-full min-w-0 rounded-xl border border-gray-200 bg-gray-50 p-3 sm:max-w-xl sm:p-5">
-        <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-gray-500">
-          Sponsored
-        </p>
-
-        <h3 className="break-words text-base font-bold text-gray-900 sm:text-lg">
-          Discover Sponsored Offers
-        </h3>
-
-        <p className="mt-2 break-words text-sm leading-6 text-gray-600">
-          Discover sponsored apps and special offers. Explore available
-          apps and offers, and review the details before proceeding.
-        </p>
-
-        <a
-          href={ADSTERRA_SMARTLINK}
-          target="_blank"
-          rel="sponsored nofollow noopener noreferrer"
-          className="mt-3 inline-flex max-w-full items-center justify-center rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-center text-sm font-semibold text-gray-800 transition hover:bg-gray-100 sm:px-5 sm:py-3 sm:text-base"
-        >
-          Explore Sponsored Offers
-          <span aria-hidden="true" className="ml-2">
-            ↗
-          </span>
-        </a>
-      </div>
-    </div>
-  );
-}
-
 async function OpportunityDetailsContent({ params }: PageProps) {
   const { id } = await params;
 
@@ -848,9 +622,6 @@ async function OpportunityDetailsContent({ params }: PageProps) {
   const preparedDescription = opportunity.description
     ? prepareDescription(opportunity.description)
     : "";
-
-  const { beforeAds, afterAds } =
-    splitDescriptionAfterParagraphs(preparedDescription);
 
   const relatedOpportunitiesPromise =
     getRelatedOpportunities(opportunity, today);
@@ -1021,43 +792,23 @@ async function OpportunityDetailsContent({ params }: PageProps) {
 
                 {opportunity.description ? (
                   <div className="opportunity-description min-w-0 break-words text-justify text-base leading-7 text-gray-700 [overflow-wrap:anywhere] sm:text-[17px] sm:leading-8 lg:text-lg lg:leading-8 2xl:text-[19px]">
-                    {beforeAds && (
-                      <ReactMarkdown
-                        remarkPlugins={[remarkGfm]}
-                        components={markdownComponents}
-                      >
-                        {beforeAds}
-                      </ReactMarkdown>
-                    )}
-
-                    {/* Both ads appear after the first or second prose paragraph. */}
-                    <AdsterraNativeAd />
-                    <AdsterraSmartLink />
-
-                    {afterAds && (
-                      <ReactMarkdown
-                        remarkPlugins={[remarkGfm]}
-                        components={markdownComponents}
-                      >
-                        {afterAds}
-                      </ReactMarkdown>
-                    )}
+                    <ReactMarkdown
+                      remarkPlugins={[remarkGfm]}
+                      components={markdownComponents}
+                    >
+                      {preparedDescription}
+                    </ReactMarkdown>
                   </div>
                 ) : (
-                  <>
-                    <p className="break-words text-justify text-base leading-7 text-gray-600 sm:text-[17px] lg:text-lg">
-                      Detailed information about this opportunity has not
-                      yet been provided. Visit the official application
-                      website for further information.
-                    </p>
-
-                    <AdsterraNativeAd />
-                    <AdsterraSmartLink />
-                  </>
+                  <p className="break-words text-justify text-base leading-7 text-gray-600 sm:text-[17px] lg:text-lg">
+                    Detailed information about this opportunity has not
+                    yet been provided. Visit the official application
+                    website for further information.
+                  </p>
                 )}
               </section>
 
-              {/* Official application link */}
+              {/* Official application link appears first */}
               {opportunity.application_link &&
                 /^https?:\/\//i.test(
                   opportunity.application_link.trim()
@@ -1092,6 +843,35 @@ async function OpportunityDetailsContent({ params }: PageProps) {
                     </p>
                   </div>
                 )}
+
+              {/* Adsterra SmartLink appears below the official application link */}
+              <div className="mb-2 mt-2 border-t border-gray-200 pt-6">
+                <div className="max-w-xl rounded-xl border border-gray-200 bg-gray-50 p-4 sm:p-5">
+                  <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">
+                    Sponsored
+                  </p>
+
+                  <h3 className="text-lg font-bold text-gray-900">
+                    Discover Sponsored Offers
+                  </h3>
+
+                  <p className="mt-2 text-sm leading-6 text-gray-600">
+                    Discover sponsored apps and special offers. Explore available apps and offers, and review the details before proceeding.
+                  </p>
+
+                  <a
+                    href={ADSTERRA_SMARTLINK}
+                    target="_blank"
+                    rel="sponsored nofollow noopener noreferrer"
+                    className="mt-4 inline-flex max-w-full items-center justify-center rounded-lg border border-gray-300 bg-white px-5 py-3 text-center font-semibold text-gray-800 transition hover:bg-gray-100"
+                  >
+                    Explore Sponsored Offers
+                    <span aria-hidden="true" className="ml-2">
+                      ↗
+                    </span>
+                  </a>
+                </div>
+              </div>
             </div>
           </article>
 
@@ -1195,6 +975,18 @@ async function OpportunityDetailsContent({ params }: PageProps) {
           >
             ← Back to all opportunities
           </Link>
+        </div>
+
+        {/* Adsterra native ad: kept at the bottom of the page content. */}
+        <div className="mt-8 w-full min-w-0 overflow-hidden">
+          <Script
+            id="opportunity-sphere-adsterra-native"
+            src="https://bauval.org/21/ab811a7d5016db8ecb81fd00af4d016a"
+            strategy="afterInteractive"
+            async
+            data-cfasync="false"
+          />
+          <div id="container-ab811a7d5016db8ecb81fd00af4d016a" />
         </div>
       </div>
 
