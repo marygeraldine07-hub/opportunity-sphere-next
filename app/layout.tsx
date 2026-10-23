@@ -1,6 +1,7 @@
 
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import Script from "next/script";
 import { Analytics } from "@vercel/analytics/next";
 import { GoogleAnalytics } from "@next/third-parties/google";
 import SiteHeader from "./components/SiteHeader";
@@ -51,6 +52,46 @@ export default function RootLayout({
           async
           src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-9164644428450345"
           crossOrigin="anonymous"
+        />
+
+        {/* Adcash Autotag library */}
+        <Script
+          id="aclib"
+          src="https://acscdn.com/script/aclib.js"
+          strategy="beforeInteractive"
+        />
+
+        {/* Adcash Autotag zone */}
+        <Script
+          id="adcash-autotag"
+          strategy="afterInteractive"
+          dangerouslySetInnerHTML={{
+            __html: `
+              (function () {
+                function initAdcash() {
+                  if (
+                    window.aclib &&
+                    typeof window.aclib.runAutoTag === "function"
+                  ) {
+                    window.aclib.runAutoTag({
+                      zoneId: "dkjixpzrai"
+                    });
+                  }
+                }
+
+                if (window.aclib && window.aclib.runAutoTag) {
+                  initAdcash();
+                } else {
+                  var script = document.getElementById("aclib");
+                  if (script) {
+                    script.addEventListener("load", initAdcash, {
+                      once: true
+                    });
+                  }
+                }
+              })();
+            `,
+          }}
         />
       </head>
 
