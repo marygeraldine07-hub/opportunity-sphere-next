@@ -3,7 +3,6 @@ import type { Metadata } from "next";
 import { cacheLife, cacheTag } from "next/cache";
 import { connection } from "next/server";
 import Link from "next/link";
-import Script from "next/script";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import ReactMarkdown from "react-markdown";
@@ -52,9 +51,6 @@ const SITE_NAME = "Opportunity Sphere";
 
 const OPPORTUNITY_COLUMNS =
   "id, title, organization, category, country, study_level, field, funding, deadline, application_link, image_url, description, slug, created_at";
-
-const ADSTERRA_SMARTLINK =
-  "https://asiafilm.org/4/f71c587d697dc4e51e7412b75b72fc70";
 
 function normalizeArrayValue(value: unknown): string[] {
   const result: string[] = [];
@@ -244,7 +240,8 @@ function normaliseValues(value: string[] | string | null): string[] {
 function countMatches(first: string[], second: string[]): number {
   const secondValues = new Set(second);
 
-  return new Set(first.filter((value) => secondValues.has(value))).size;
+  return new Set(first.filter((value) => secondValues.has(value)).values())
+    .size;
 }
 
 function prepareDescription(description: string): string {
@@ -808,7 +805,6 @@ async function OpportunityDetailsContent({ params }: PageProps) {
                 )}
               </section>
 
-              {/* Official application link appears first */}
               {opportunity.application_link &&
                 /^https?:\/\//i.test(
                   opportunity.application_link.trim()
@@ -843,35 +839,6 @@ async function OpportunityDetailsContent({ params }: PageProps) {
                     </p>
                   </div>
                 )}
-
-              {/* Adsterra SmartLink appears below the official application link */}
-              <div className="mb-2 mt-2 border-t border-gray-200 pt-6">
-                <div className="max-w-xl rounded-xl border border-gray-200 bg-gray-50 p-4 sm:p-5">
-                  <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">
-                    Sponsored
-                  </p>
-
-                  <h3 className="text-lg font-bold text-gray-900">
-                    Discover Sponsored Offers
-                  </h3>
-
-                  <p className="mt-2 text-sm leading-6 text-gray-600">
-                    Discover sponsored apps and special offers. Explore available apps and offers, and review the details before proceeding.
-                  </p>
-
-                  <a
-                    href={ADSTERRA_SMARTLINK}
-                    target="_blank"
-                    rel="sponsored nofollow noopener noreferrer"
-                    className="mt-4 inline-flex max-w-full items-center justify-center rounded-lg border border-gray-300 bg-white px-5 py-3 text-center font-semibold text-gray-800 transition hover:bg-gray-100"
-                  >
-                    Explore Sponsored Offers
-                    <span aria-hidden="true" className="ml-2">
-                      ↗
-                    </span>
-                  </a>
-                </div>
-              </div>
             </div>
           </article>
 
@@ -975,18 +942,6 @@ async function OpportunityDetailsContent({ params }: PageProps) {
           >
             ← Back to all opportunities
           </Link>
-        </div>
-
-        {/* Adsterra native ad: kept at the bottom of the page content. */}
-        <div className="mt-8 w-full min-w-0 overflow-hidden">
-          <Script
-            id="opportunity-sphere-adsterra-native"
-            src="https://bauval.org/21/ab811a7d5016db8ecb81fd00af4d016a"
-            strategy="afterInteractive"
-            async
-            data-cfasync="false"
-          />
-          <div id="container-ab811a7d5016db8ecb81fd00af4d016a" />
         </div>
       </div>
 
