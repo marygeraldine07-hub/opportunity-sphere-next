@@ -174,6 +174,85 @@ export default function RootLayout({
           <SiteHeader />
         </Suspense>
 
+        {/* EZMob Banner - Placement #422095 */}
+        <div className="flex w-full justify-center overflow-hidden py-3">
+          <div
+            id="ezmob-banner-422095"
+            className="flex h-[250px] w-[300px] max-w-full items-center justify-center overflow-hidden"
+          >
+            <Script
+              id="ezmob-banner-script"
+              strategy="afterInteractive"
+              dangerouslySetInnerHTML={{
+                __html: `
+                  (function () {
+                    var container = document.getElementById("ezmob-banner-422095");
+                    if (!container || container.dataset.ezmobLoaded === "true") return;
+                    container.dataset.ezmobLoaded = "true";
+
+                    function __jscp() {
+                      var b = 0;
+                      var a = window;
+                      while (a != a.parent) {
+                        ++b;
+                        a = a.parent;
+                      }
+
+                      var pu = window.parent == window
+                        ? document.URL
+                        : document.referrer;
+
+                      if (pu) {
+                        var c = pu.indexOf("://");
+                        if (c >= 0) pu = pu.substring(c + 3);
+                        c = pu.indexOf("/");
+                        if (c >= 0) pu = pu.substring(0, c);
+                      }
+
+                      var data = {
+                        pu: pu,
+                        "if": b,
+                        rn: Math.floor(99999999 * Math.random()) + 1
+                      };
+
+                      var parts = [];
+                      for (var key in data) {
+                        parts.push(key + "=" + encodeURIComponent(data[key]));
+                      }
+
+                      return encodeURIComponent(parts.join("&"));
+                    }
+
+                    var frame = document.createElement("iframe");
+                    frame.title = "Advertisement";
+                    frame.width = "300";
+                    frame.height = "250";
+                    frame.style.border = "0";
+                    frame.style.display = "block";
+                    frame.setAttribute("scrolling", "no");
+                    frame.setAttribute("loading", "lazy");
+                    frame.referrerPolicy = "strict-origin-when-cross-origin";
+
+                    container.appendChild(frame);
+
+                    var frameDoc = frame.contentDocument;
+                    if (!frameDoc) return;
+
+                    frameDoc.open();
+                    frameDoc.write(
+                      '<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0;padding:0;">' +
+                      '<scr' + 'ipt type="text/javascript" src="//cpm.ezmob.com/tag?zone_id=422095&size=300x250&subid=&j=' +
+                      __jscp() + '"><\\/scr' + 'ipt>' +
+                      '</body></html>'
+                    );
+                    frameDoc.close();
+                  })();
+                `,
+              }}
+            />
+          </div>
+        </div>
+
         <div className="flex-1">{children}</div>
 
         <SiteFooter />
