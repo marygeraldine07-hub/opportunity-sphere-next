@@ -56,14 +56,14 @@ export default function RootLayout({
       </head>
 
       <body className="flex min-h-screen flex-col">
-        {/* Adcash Anti-Adblock library */}
+        {/* Load the standard Adcash library once */}
         <Script
-          id="adcash-anti-adblock"
-          src="/api/adcash-library"
+          id="adcash-library"
+          src="https://acscdn.com/script/aclib.js"
           strategy="beforeInteractive"
         />
 
-        {/* Initialize Adcash ad formats after the library loads */}
+        {/* Initialize Adcash formats when the library is ready */}
         <Script
           id="adcash-ad-formats"
           strategy="afterInteractive"
@@ -71,42 +71,92 @@ export default function RootLayout({
             __html: `
               (function () {
                 var initialized = false;
+                var attempts = 0;
+                var maxAttempts = 40;
 
                 function initializeAds() {
                   if (initialized) return;
 
+                  if (!window.aclib) {
+                    attempts++;
+
+                    if (attempts < maxAttempts) {
+                      setTimeout(initializeAds, 500);
+                    }
+
+                    return;
+                  }
+
+                  var hasBanner =
+                    typeof window.aclib.runBanner === "function";
+
+                  var hasVideoSlider =
+                    typeof window.aclib.runVideoSlider === "function";
+
+                  var hasInPagePush =
+                    typeof window.aclib.runInPagePush === "function";
+
                   if (
-                    !window.aclib ||
-                    typeof window.aclib.runVideoSlider !== "function" ||
-                    typeof window.aclib.runBanner !== "function"
+                    !hasBanner ||
+                    !hasVideoSlider ||
+                    !hasInPagePush
                   ) {
+                    attempts++;
+
+                    if (attempts < maxAttempts) {
+                      setTimeout(initializeAds, 500);
+                    } else {
+                      console.error(
+                        "Adcash: one or more ad format functions are unavailable.",
+                        {
+                          banner: hasBanner,
+                          videoSlider: hasVideoSlider,
+                          inPagePush: hasInPagePush
+                        }
+                      );
+                    }
+
                     return;
                   }
 
                   initialized = true;
 
-                  window.aclib.runVideoSlider({
-                    zoneId: "12354374"
-                  });
+                  try {
+                    window.aclib.runBanner({
+                      zoneId: "12354378"
+                    });
+                  } catch (error) {
+                    console.error(
+                      "Adcash Display Banner failed to initialize:",
+                      error
+                    );
+                  }
 
-                  window.aclib.runBanner({
-                    zoneId: "12354378"
-                  });
+                  try {
+                    window.aclib.runVideoSlider({
+                      zoneId: "12354374"
+                    });
+                  } catch (error) {
+                    console.error(
+                      "Adcash Video Slider failed to initialize:",
+                      error
+                    );
+                  }
+
+                  try {
+                    window.aclib.runInPagePush({
+                      zoneId: "12354406",
+                      maxAds: 2
+                    });
+                  } catch (error) {
+                    console.error(
+                      "Adcash In-Page Push failed to initialize:",
+                      error
+                    );
+                  }
                 }
 
                 initializeAds();
-
-                var libraryScript = document.getElementById(
-                  "adcash-anti-adblock"
-                );
-
-                if (libraryScript) {
-                  libraryScript.addEventListener(
-                    "load",
-                    initializeAds,
-                    { once: true }
-                  );
-                }
               })();
             `,
           }}
@@ -137,6 +187,10 @@ declare global {
     aclib?: {
       runVideoSlider?: (options: { zoneId: string }) => void;
       runBanner?: (options: { zoneId: string }) => void;
+      runInPagePush?: (options: {
+        zoneId: string;
+        maxAds?: number;
+      }) => void;
     };
   }
 }
