@@ -21,8 +21,6 @@ export const metadata: Metadata = {
 
   verification: {
     other: {
-      "purpleads-verification": "cbbe6da1bce2ffa43f35a7a2",
-      "admaven-placement": "BpjaEqdkG",
       "6a97888e-site-verification":
         "0852cdf14c61823e92f3fc189b519bd0",
     },
@@ -46,7 +44,6 @@ export default function RootLayout({
   return (
     <html lang="en" data-scroll-behavior="smooth">
       <head>
-        {/* EZMob Site Validation Code */}
         {/* EZMob Site Validation Code: EZM8FHRCFLJIGGYW1H9 */}
 
         {/* Google AdSense */}
