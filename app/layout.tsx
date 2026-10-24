@@ -1,4 +1,3 @@
-
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import Script from "next/script";
@@ -53,49 +52,61 @@ export default function RootLayout({
           src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-9164644428450345"
           crossOrigin="anonymous"
         />
+      </head>
 
-        {/* Adcash Autotag library */}
+      <body className="flex min-h-screen flex-col">
+        {/* Adcash library — load once */}
         <Script
           id="aclib"
           src="https://acscdn.com/script/aclib.js"
-          strategy="beforeInteractive"
+          strategy="afterInteractive"
         />
 
-        {/* Adcash Autotag zone */}
+        {/* Adcash Video Slider and Banner */}
         <Script
-          id="adcash-autotag"
+          id="adcash-ad-formats"
           strategy="afterInteractive"
           dangerouslySetInnerHTML={{
             __html: `
               (function () {
+                var initialized = false;
+
                 function initAdcash() {
+                  if (initialized) return;
+
                   if (
-                    window.aclib &&
-                    typeof window.aclib.runAutoTag === "function"
+                    !window.aclib ||
+                    typeof window.aclib.runVideoSlider !== "function" ||
+                    typeof window.aclib.runBanner !== "function"
                   ) {
-                    window.aclib.runAutoTag({
-                      zoneId: "dkjixpzrai"
-                    });
+                    return;
                   }
+
+                  initialized = true;
+
+                  window.aclib.runVideoSlider({
+                    zoneId: "12354374"
+                  });
+
+                  window.aclib.runBanner({
+                    zoneId: "12354378"
+                  });
                 }
 
-                if (window.aclib && window.aclib.runAutoTag) {
-                  initAdcash();
-                } else {
-                  var script = document.getElementById("aclib");
-                  if (script) {
-                    script.addEventListener("load", initAdcash, {
-                      once: true
-                    });
-                  }
+                initAdcash();
+
+                var script = document.getElementById("aclib");
+
+                if (script) {
+                  script.addEventListener("load", initAdcash, {
+                    once: true
+                  });
                 }
               })();
             `,
           }}
         />
-      </head>
 
-      <body className="flex min-h-screen flex-col">
         <Suspense
           fallback={<div className="min-h-16" aria-hidden="true" />}
         >
@@ -114,4 +125,14 @@ export default function RootLayout({
       </body>
     </html>
   );
+}
+
+// Adcash uses a global library exposed on the window object.
+declare global {
+  interface Window {
+    aclib?: {
+      runVideoSlider?: (options: { zoneId: string }) => void;
+      runBanner?: (options: { zoneId: string }) => void;
+    };
+  }
 }
