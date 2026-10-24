@@ -1,3 +1,4 @@
+
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import Script from "next/script";
@@ -55,14 +56,14 @@ export default function RootLayout({
       </head>
 
       <body className="flex min-h-screen flex-col">
-        {/* Adcash library — load once */}
+        {/* Adcash Anti-Adblock library */}
         <Script
-          id="aclib"
-          src="https://acscdn.com/script/aclib.js"
-          strategy="afterInteractive"
+          id="adcash-anti-adblock"
+          src="/api/adcash-library"
+          strategy="beforeInteractive"
         />
 
-        {/* Adcash Video Slider and Banner */}
+        {/* Initialize Adcash ad formats after the library loads */}
         <Script
           id="adcash-ad-formats"
           strategy="afterInteractive"
@@ -71,7 +72,7 @@ export default function RootLayout({
               (function () {
                 var initialized = false;
 
-                function initAdcash() {
+                function initializeAds() {
                   if (initialized) return;
 
                   if (
@@ -93,14 +94,18 @@ export default function RootLayout({
                   });
                 }
 
-                initAdcash();
+                initializeAds();
 
-                var script = document.getElementById("aclib");
+                var libraryScript = document.getElementById(
+                  "adcash-anti-adblock"
+                );
 
-                if (script) {
-                  script.addEventListener("load", initAdcash, {
-                    once: true
-                  });
+                if (libraryScript) {
+                  libraryScript.addEventListener(
+                    "load",
+                    initializeAds,
+                    { once: true }
+                  );
                 }
               })();
             `,
@@ -127,7 +132,6 @@ export default function RootLayout({
   );
 }
 
-// Adcash uses a global library exposed on the window object.
 declare global {
   interface Window {
     aclib?: {
