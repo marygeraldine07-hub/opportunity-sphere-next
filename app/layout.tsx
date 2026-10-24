@@ -1,4 +1,3 @@
-
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import Script from "next/script";
@@ -47,6 +46,9 @@ export default function RootLayout({
   return (
     <html lang="en" data-scroll-behavior="smooth">
       <head>
+        {/* EZMob Site Validation Code */}
+        {/* EZMob Site Validation Code: EZM8FHRCFLJIGGYW1H9 */}
+
         {/* Google AdSense */}
         <script
           async
