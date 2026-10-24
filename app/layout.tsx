@@ -44,7 +44,14 @@ export default function RootLayout({
   return (
     <html lang="en" data-scroll-behavior="smooth">
       <head>
-        {/* EZMob Site Validation Code: EZM8FHRCFLJIGGYW1H9 */}
+        {/* EZMob Site Validation Code */}
+        <script
+          id="ezmob-validation"
+          dangerouslySetInnerHTML={{
+            __html:
+              "/* EZMob Site Validation Code: EZM8FHRCFLJIGGYW1H9 */",
+          }}
+        />
 
         {/* Google AdSense */}
         <script
