@@ -48,15 +48,6 @@ export default function RootLayout({
   return (
     <html lang="en" data-scroll-behavior="smooth">
       <head>
-        {/* EZMob Site Validation Code */}
-        <script
-          id="ezmob-validation"
-          dangerouslySetInnerHTML={{
-            __html:
-              "/* EZMob Site Validation Code: EZM8FHRCFLJIGGYW1H9 */",
-          }}
-        />
-
         {/* Google AdSense */}
         <script
           async
@@ -74,110 +65,12 @@ export default function RootLayout({
           strategy="afterInteractive"
         />
 
-        {/* Load the standard Adcash library once */}
+        {/* Monetag In-Page Push Banner */}
         <Script
-          id="adcash-library"
-          src="https://acscdn.com/script/aclib.js"
-          strategy="beforeInteractive"
-        />
-
-        {/* Initialize Adcash formats when the library is ready */}
-        <Script
-          id="adcash-ad-formats"
+          id="monetag-inpage-push"
+          src="https://nap5k.com/tag.min.js"
+          data-zone="12123385"
           strategy="afterInteractive"
-          dangerouslySetInnerHTML={{
-            __html: `
-              (function () {
-                var initialized = false;
-                var attempts = 0;
-                var maxAttempts = 40;
-
-                function initializeAds() {
-                  if (initialized) return;
-
-                  if (!window.aclib) {
-                    attempts++;
-
-                    if (attempts < maxAttempts) {
-                      setTimeout(initializeAds, 500);
-                    }
-
-                    return;
-                  }
-
-                  var hasBanner =
-                    typeof window.aclib.runBanner === "function";
-
-                  var hasVideoSlider =
-                    typeof window.aclib.runVideoSlider === "function";
-
-                  var hasInPagePush =
-                    typeof window.aclib.runInPagePush === "function";
-
-                  if (
-                    !hasBanner ||
-                    !hasVideoSlider ||
-                    !hasInPagePush
-                  ) {
-                    attempts++;
-
-                    if (attempts < maxAttempts) {
-                      setTimeout(initializeAds, 500);
-                    } else {
-                      console.error(
-                        "Adcash: one or more ad format functions are unavailable.",
-                        {
-                          banner: hasBanner,
-                          videoSlider: hasVideoSlider,
-                          inPagePush: hasInPagePush
-                        }
-                      );
-                    }
-
-                    return;
-                  }
-
-                  initialized = true;
-
-                  try {
-                    window.aclib.runBanner({
-                      zoneId: "12354378"
-                    });
-                  } catch (error) {
-                    console.error(
-                      "Adcash Display Banner failed to initialize:",
-                      error
-                    );
-                  }
-
-                  try {
-                    window.aclib.runVideoSlider({
-                      zoneId: "12354374"
-                    });
-                  } catch (error) {
-                    console.error(
-                      "Adcash Video Slider failed to initialize:",
-                      error
-                    );
-                  }
-
-                  try {
-                    window.aclib.runInPagePush({
-                      zoneId: "12354406",
-                      maxAds: 2
-                    });
-                  } catch (error) {
-                    console.error(
-                      "Adcash In-Page Push failed to initialize:",
-                      error
-                    );
-                  }
-                }
-
-                initializeAds();
-              })();
-            `,
-          }}
         />
 
         <Suspense
@@ -198,17 +91,4 @@ export default function RootLayout({
       </body>
     </html>
   );
-}
-
-declare global {
-  interface Window {
-    aclib?: {
-      runVideoSlider?: (options: { zoneId: string }) => void;
-      runBanner?: (options: { zoneId: string }) => void;
-      runInPagePush?: (options: {
-        zoneId: string;
-        maxAds?: number;
-      }) => void;
-    };
-  }
 }
