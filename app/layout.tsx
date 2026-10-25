@@ -65,11 +65,19 @@ export default function RootLayout({
           strategy="afterInteractive"
         />
 
-        {/* Monetag In-Page Push Banner */}
+        {/* Monetag In-Page Push Banner - Zone 12123385 */}
         <Script
-          id="monetag-inpage-push"
+          id="monetag-inpage-push-12123385"
           src="https://nap5k.com/tag.min.js"
           data-zone="12123385"
+          strategy="afterInteractive"
+        />
+
+        {/* Monetag Additional Zone - 12123386 */}
+        <Script
+          id="monetag-inpage-push-12123386"
+          src="https://nap5k.com/tag.min.js"
+          data-zone="12123386"
           strategy="afterInteractive"
         />
 
