@@ -26,6 +26,10 @@ export const metadata: Metadata = {
     },
   },
 
+  other: {
+    monetag: "9eda057b59a67dff61559a38eedf1cae",
+  },
+
   openGraph: {
     title: "Opportunity Sphere | Scholarships, Jobs, Grants & More",
     description:
