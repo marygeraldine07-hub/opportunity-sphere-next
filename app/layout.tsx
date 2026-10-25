@@ -66,6 +66,14 @@ export default function RootLayout({
       </head>
 
       <body className="flex min-h-screen flex-col">
+        {/* Monetag Vignette Banner */}
+        <Script
+          id="monetag-vignette"
+          src="https://n6wxm.com/vignette.min.js"
+          data-zone="12123267"
+          strategy="afterInteractive"
+        />
+
         {/* Load the standard Adcash library once */}
         <Script
           id="adcash-library"
