@@ -1,3 +1,4 @@
+
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import Script from "next/script";
@@ -48,6 +49,8 @@ export default function RootLayout({
   return (
     <html lang="en" data-scroll-behavior="smooth">
       <head>
+       
+
         {/* Google AdSense */}
         <script
           async
@@ -57,27 +60,19 @@ export default function RootLayout({
       </head>
 
       <body className="flex min-h-screen flex-col">
-        {/* Monetag Vignette Banner */}
+        {/* Monetag Vignette Banner - Zone 12123267 */}
         <Script
-          id="monetag-vignette"
+          id="monetag-vignette-12123267"
           src="https://n6wxm.com/vignette.min.js"
           data-zone="12123267"
           strategy="afterInteractive"
         />
 
-        {/* Monetag In-Page Push Banner - Zone 12123385 */}
+        {/* Monetag Additional Vignette Banner - Zone 12132570 */}
         <Script
-          id="monetag-inpage-push-12123385"
-          src="https://nap5k.com/tag.min.js"
-          data-zone="12123385"
-          strategy="afterInteractive"
-        />
-
-        {/* Monetag Additional Zone - 12123386 */}
-        <Script
-          id="monetag-inpage-push-12123386"
-          src="https://nap5k.com/tag.min.js"
-          data-zone="12123386"
+          id="monetag-vignette-12132570"
+          src="https://n6wxm.com/vignette.min.js"
+          data-zone="12132570"
           strategy="afterInteractive"
         />
 
