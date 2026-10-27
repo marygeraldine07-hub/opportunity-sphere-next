@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -82,7 +81,7 @@ function normalizeArrayValue(value: unknown): string[] {
           .filter(Boolean);
       }
     } catch {
-      // Keep non-JSON values as ordinary text.
+      // Treat invalid JSON as ordinary text.
     }
   }
 
@@ -99,7 +98,9 @@ function categoryMatches(
 ): boolean {
   const selected = normalize(selectedCategory);
 
-  if (!selected || selected === "all") return true;
+  if (!selected || selected === "all") {
+    return true;
+  }
 
   const categories = getCategoryValues(opportunity.category);
 
@@ -169,16 +170,27 @@ function getTodayInNigeria(): string {
 }
 
 function getDeadlineDate(deadline?: string | null): string | null {
-  if (!deadline?.trim()) return null;
+  if (!deadline) {
+    return null;
+  }
 
   const value = deadline.trim();
+
+  if (!value) {
+    return null;
+  }
+
   const match = value.match(/^(\d{4})-(\d{2})-(\d{2})/);
 
-  if (match) return `${match[1]}-${match[2]}-${match[3]}`;
+  if (match) {
+    return `${match[1]}-${match[2]}-${match[3]}`;
+  }
 
   const parsed = new Date(value);
 
-  if (Number.isNaN(parsed.getTime())) return null;
+  if (Number.isNaN(parsed.getTime())) {
+    return null;
+  }
 
   return [
     parsed.getFullYear(),
@@ -188,22 +200,32 @@ function getDeadlineDate(deadline?: string | null): string | null {
 }
 
 function isExpired(opportunity: Opportunity, today: string): boolean {
-  if (!today) return false;
+  if (!today) {
+    return false;
+  }
 
   const deadline = getDeadlineDate(opportunity.deadline);
+
   return deadline !== null && deadline < today;
 }
 
 function formatDeadline(deadline?: string | null): string {
-  if (!deadline) return "Not specified";
+  if (!deadline) {
+    return "Not specified";
+  }
 
   const deadlineDate = getDeadlineDate(deadline);
-  if (!deadlineDate) return deadline;
+
+  if (!deadlineDate) {
+    return deadline;
+  }
 
   const [year, month, day] = deadlineDate.split("-").map(Number);
   const parsed = new Date(year, month - 1, day, 12);
 
-  if (Number.isNaN(parsed.getTime())) return deadline;
+  if (Number.isNaN(parsed.getTime())) {
+    return deadline;
+  }
 
   return parsed.toLocaleDateString("en-GB", {
     day: "numeric",
@@ -213,10 +235,15 @@ function formatDeadline(deadline?: string | null): string {
 }
 
 function formatAddedDate(createdAt?: string | null): string {
-  if (!createdAt) return "";
+  if (!createdAt) {
+    return "";
+  }
 
   const date = new Date(createdAt);
-  if (Number.isNaN(date.getTime())) return "";
+
+  if (Number.isNaN(date.getTime())) {
+    return "";
+  }
 
   return date.toLocaleDateString("en-GB", {
     day: "numeric",
@@ -226,30 +253,18 @@ function formatAddedDate(createdAt?: string | null): string {
   });
 }
 
-/**
- * Read the requested page from the URL.
- */
 function getPageFromUrl(): number {
-  if (typeof window === "undefined") return 1;
+  const params = new URLSearchParams(window.location.search);
+  const page = Number(params.get("page") ?? "1");
 
-  const rawPage = new URLSearchParams(window.location.search).get("page");
-
-  if (!rawPage || !/^\d+$/.test(rawPage)) return 1;
-
-  const page = Number(rawPage);
-
-  return Number.isSafeInteger(page) && page >= 1 ? page : 1;
+  return Number.isInteger(page) && page > 0 ? page : 1;
 }
 
-/**
- * Restore the selected sorting option from the URL.
- */
 function getSortFromUrl(): SortOption {
-  if (typeof window === "undefined") return "newest";
+  const params = new URLSearchParams(window.location.search);
+  const sort = params.get("sort");
 
-  const sort = new URLSearchParams(window.location.search).get("sort");
-
-  if (sort === "deadline" || sort === "oldest" || sort === "newest") {
+  if (sort === "oldest" || sort === "deadline") {
     return sort;
   }
 
@@ -257,34 +272,34 @@ function getSortFromUrl(): SortOption {
 }
 
 /**
- * Preserve pagination and sorting in the URL without reloading the page.
- * Page 1 and newest sorting use the clean URL without unnecessary parameters.
+ * Updates the URL while preserving unrelated query parameters.
+ * Page 1 and the default sorting option are omitted from the URL.
  */
 function updateListingUrl(
   page: number,
   sort: SortOption,
   mode: "push" | "replace" = "replace"
-): void {
-  if (typeof window === "undefined") return;
-
+) {
   const url = new URL(window.location.href);
 
-  if (page <= 1) {
-    url.searchParams.delete("page");
-  } else {
+  if (page > 1) {
     url.searchParams.set("page", String(page));
+  } else {
+    url.searchParams.delete("page");
   }
 
-  if (sort === "newest") {
-    url.searchParams.delete("sort");
-  } else {
+  if (sort !== "newest") {
     url.searchParams.set("sort", sort);
+  } else {
+    url.searchParams.delete("sort");
   }
 
   const nextUrl = `${url.pathname}${url.search}${url.hash}`;
   const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
 
-  if (nextUrl === currentUrl) return;
+  if (nextUrl === currentUrl) {
+    return;
+  }
 
   if (mode === "push") {
     window.history.pushState({}, "", nextUrl);
@@ -300,15 +315,18 @@ export default function OpportunityListing({
   const pathname = usePathname();
   const listingTopRef = useRef<HTMLElement | null>(null);
 
-  const filtersInitializedRef = useRef(false);
-  const skipNextFilterResetRef = useRef(false);
+  // This ref prevents URL restoration from being mistaken for a user filter change.
+  const restoringUrlRef = useRef(false);
+  const hasMountedRef = useRef(false);
 
   const [opportunities, setOpportunities] = useState<Opportunity[]>(
     initialOpportunities ?? []
   );
+
   const [loading, setLoading] = useState(
     initialOpportunities === undefined
   );
+
   const [error, setError] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedCountry, setSelectedCountry] = useState("all");
@@ -321,33 +339,45 @@ export default function OpportunityListing({
     setToday(getTodayInNigeria());
   }, []);
 
-  /**
-   * Restore search, sorting and pagination on initial page load.
-   * This prevents refreshing page 2 or 3 from resetting the listing.
+  /*
+   * Restore the requested page, sorting option, and search from the URL.
+   * This effect runs before the user interacts with the listing.
    */
   useEffect(() => {
+    restoringUrlRef.current = true;
+
     const params = new URLSearchParams(window.location.search);
     const urlSearch = params.get("search") ?? "";
 
-    if (urlSearch !== "") {
-      skipNextFilterResetRef.current = true;
-      setSearchTerm(urlSearch);
-    }
-
+    setSearchTerm(urlSearch);
     setSortBy(getSortFromUrl());
     setCurrentPage(getPageFromUrl());
+
+    // Allow the state updates above to settle before enabling normal interactions.
+    const finishRestoration = () => {
+      restoringUrlRef.current = false;
+      hasMountedRef.current = true;
+    };
+
+    finishRestoration();
   }, []);
 
-  /**
+  /*
    * Restore listing state when the visitor uses browser Back or Forward.
+   * No history entry is created while restoring state.
    */
   useEffect(() => {
     function handlePopState() {
-      const params = new URLSearchParams(window.location.search);
+      restoringUrlRef.current = true;
 
-      setSearchTerm(params.get("search") ?? "");
+      const params = new URLSearchParams(window.location.search);
+      const urlSearch = params.get("search") ?? "";
+
+      setSearchTerm(urlSearch);
       setSortBy(getSortFromUrl());
       setCurrentPage(getPageFromUrl());
+
+      restoringUrlRef.current = false;
     }
 
     window.addEventListener("popstate", handlePopState);
@@ -379,7 +409,9 @@ export default function OpportunityListing({
         .order("created_at", { ascending: false })
         .limit(1000);
 
-      if (cancelled) return;
+      if (cancelled) {
+        return;
+      }
 
       if (queryError) {
         console.error("Error loading opportunities:", queryError);
@@ -404,7 +436,10 @@ export default function OpportunityListing({
 
     opportunities.forEach((opportunity) => {
       const country = opportunity.country?.trim();
-      if (country) unique.add(country);
+
+      if (country) {
+        unique.add(country);
+      }
     });
 
     return Array.from(unique).sort((a, b) => a.localeCompare(b));
@@ -415,12 +450,16 @@ export default function OpportunityListing({
     const searchWords = normalizedSearch.split(/\s+/).filter(Boolean);
 
     return opportunities.filter((opportunity) => {
-      if (!categoryMatches(opportunity, category)) return false;
+      if (!categoryMatches(opportunity, category)) {
+        return false;
+      }
 
       const expired = isExpired(opportunity, today);
 
-      // Expired records remain searchable, but are hidden from normal browsing.
-      if (expired && !normalizedSearch) return false;
+      // Expired opportunities remain searchable but are hidden during normal browsing.
+      if (expired && !normalizedSearch) {
+        return false;
+      }
 
       if (
         selectedCountry !== "all" &&
@@ -475,18 +514,21 @@ export default function OpportunityListing({
       result.sort((a, b) => {
         const dateA = a.created_at ? new Date(a.created_at).getTime() : 0;
         const dateB = b.created_at ? new Date(b.created_at).getTime() : 0;
+
         return dateA - dateB;
       });
     } else if (sortBy === "deadline") {
       result.sort((a, b) => {
         const deadlineA = getDeadlineDate(a.deadline) ?? "9999-12-31";
         const deadlineB = getDeadlineDate(b.deadline) ?? "9999-12-31";
+
         return deadlineA.localeCompare(deadlineB);
       });
     } else {
       result.sort((a, b) => {
         const dateA = a.created_at ? new Date(a.created_at).getTime() : 0;
         const dateB = b.created_at ? new Date(b.created_at).getTime() : 0;
+
         return dateB - dateA;
       });
     }
@@ -499,43 +541,41 @@ export default function OpportunityListing({
     Math.ceil(sortedOpportunities.length / PAGE_SIZE)
   );
 
-  /**
-   * If the restored page exceeds the number of available pages,
-   * move to the last valid page.
-   */
-  useEffect(() => {
-    if (loading) return;
-
-    if (currentPage > totalPages) {
-      setCurrentPage(totalPages);
-      updateListingUrl(totalPages, sortBy, "replace");
-    }
-  }, [currentPage, totalPages, loading, sortBy]);
-
   const visibleOpportunities = useMemo(() => {
-    const startIndex = (currentPage - 1) * PAGE_SIZE;
+  const startIndex = (currentPage - 1) * PAGE_SIZE;
 
-    return sortedOpportunities.slice(startIndex, startIndex + PAGE_SIZE);
-  }, [sortedOpportunities, currentPage]);
+  return sortedOpportunities.slice(
+    startIndex,
+    startIndex + PAGE_SIZE
+  );
+}, [sortedOpportunities, currentPage]);
 
-  /**
-   * Reset pagination when filters or sorting are deliberately changed.
-   * Restoring the URL on initial load must not trigger this reset.
+  /*
+   * Keep the requested page if it is valid.
+   * If filtering leaves fewer pages, clamp the current page to the last
+   * available page and synchronise the URL.
    */
   useEffect(() => {
-    if (!filtersInitializedRef.current) {
-      filtersInitializedRef.current = true;
-      return;
-    }
+    setCurrentPage((page) => {
+      const correctedPage = Math.max(1, Math.min(page, totalPages));
 
-    if (skipNextFilterResetRef.current) {
-      skipNextFilterResetRef.current = false;
-      return;
-    }
+      if (correctedPage !== page) {
+        updateListingUrl(correctedPage, sortBy, "replace");
+      }
 
-    setCurrentPage(1);
-    updateListingUrl(1, sortBy, "replace");
-  }, [searchTerm, selectedCountry, selectedFunding, sortBy, category]);
+      return correctedPage;
+    });
+  }, [totalPages, sortBy]);
+
+  /*
+   * IMPORTANT:
+   * There is deliberately no effect here that resets the page whenever
+   * sortBy or searchTerm changes. Such an effect can override the page
+   * restored from the URL during refresh.
+   *
+   * Instead, user-triggered filter changes reset the page directly in
+   * their event handlers below.
+   */
 
   const normalizedCategory = normalize(category);
 
@@ -563,7 +603,9 @@ export default function OpportunityListing({
   function goToPage(page: number) {
     const nextPage = Math.max(1, Math.min(totalPages, page));
 
-    if (nextPage === currentPage) return;
+    if (nextPage === currentPage) {
+      return;
+    }
 
     setCurrentPage(nextPage);
     updateListingUrl(nextPage, sortBy, "push");
@@ -574,6 +616,51 @@ export default function OpportunityListing({
     });
   }
 
+  function handleSearchChange(value: string) {
+    setSearchTerm(value);
+    setCurrentPage(1);
+
+    const url = new URL(window.location.href);
+
+    if (value.trim()) {
+      url.searchParams.set("search", value);
+    } else {
+      url.searchParams.delete("search");
+    }
+
+    url.searchParams.delete("page");
+
+    if (sortBy === "newest") {
+      url.searchParams.delete("sort");
+    } else {
+      url.searchParams.set("sort", sortBy);
+    }
+
+    window.history.replaceState(
+      {},
+      "",
+      `${url.pathname}${url.search}${url.hash}`
+    );
+  }
+
+  function handleCountryChange(value: string) {
+    setSelectedCountry(value);
+    setCurrentPage(1);
+    updateListingUrl(1, sortBy, "replace");
+  }
+
+  function handleFundingChange(value: string) {
+    setSelectedFunding(value);
+    setCurrentPage(1);
+    updateListingUrl(1, sortBy, "replace");
+  }
+
+  function handleSortChange(value: SortOption) {
+    setSortBy(value);
+    setCurrentPage(1);
+    updateListingUrl(1, value, "replace");
+  }
+
   function clearFilters() {
     setSearchTerm("");
     setSelectedCountry("all");
@@ -582,7 +669,6 @@ export default function OpportunityListing({
     setCurrentPage(1);
 
     const url = new URL(window.location.href);
-
     url.searchParams.delete("search");
     url.searchParams.delete("page");
     url.searchParams.delete("sort");
@@ -654,7 +740,7 @@ export default function OpportunityListing({
                 id="opportunity-search"
                 type="search"
                 value={searchTerm}
-                onChange={(event) => setSearchTerm(event.target.value)}
+                onChange={(event) => handleSearchChange(event.target.value)}
                 placeholder="Search title, organisation, field..."
                 className="w-full rounded-lg border border-gray-300 px-4 py-3 text-sm text-gray-900 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
               />
@@ -671,7 +757,7 @@ export default function OpportunityListing({
               <select
                 id="country-filter"
                 value={selectedCountry}
-                onChange={(event) => setSelectedCountry(event.target.value)}
+                onChange={(event) => handleCountryChange(event.target.value)}
                 className="w-full rounded-lg border border-gray-300 bg-white px-3 py-3 text-sm text-gray-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
               >
                 <option value="all">All countries</option>
@@ -694,7 +780,7 @@ export default function OpportunityListing({
               <select
                 id="funding-filter"
                 value={selectedFunding}
-                onChange={(event) => setSelectedFunding(event.target.value)}
+                onChange={(event) => handleFundingChange(event.target.value)}
                 className="w-full rounded-lg border border-gray-300 bg-white px-3 py-3 text-sm text-gray-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
               >
                 <option value="all">All funding types</option>
@@ -719,7 +805,7 @@ export default function OpportunityListing({
                 id="sort-opportunities"
                 value={sortBy}
                 onChange={(event) =>
-                  setSortBy(event.target.value as SortOption)
+                  handleSortChange(event.target.value as SortOption)
                 }
                 className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700 outline-none focus:border-blue-500"
               >
@@ -774,11 +860,11 @@ export default function OpportunityListing({
         )}
 
         {loading ? (
-          <div className="grid w-full grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {Array.from({ length: 8 }).map((_, index) => (
               <div
                 key={index}
-                className="w-full min-w-0 overflow-hidden rounded-xl border border-gray-200 bg-white"
+                className="overflow-hidden rounded-xl border border-gray-200 bg-white"
               >
                 <div className="h-36 animate-pulse bg-gray-200 sm:h-40" />
                 <div className="space-y-3 p-4">
@@ -791,7 +877,7 @@ export default function OpportunityListing({
             ))}
           </div>
         ) : visibleOpportunities.length > 0 ? (
-          <div className="grid w-full min-w-0 grid-cols-1 items-stretch gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {visibleOpportunities.map((opportunity) => {
               const expired = isExpired(opportunity, today);
               const categoryNames = normalizeArrayValue(opportunity.category);
@@ -803,12 +889,12 @@ export default function OpportunityListing({
               return (
                 <article
                   key={opportunity.id}
-                  className="flex h-full w-full min-w-0 flex-col overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm transition duration-200 hover:-translate-y-0.5 hover:border-blue-200 hover:shadow-md"
+                  className="group flex h-full min-w-0 flex-col overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm transition duration-200 hover:-translate-y-0.5 hover:border-blue-200 hover:shadow-md"
                 >
                   <Link
                     href={opportunityUrl}
                     aria-label={`View opportunity: ${opportunity.title}`}
-                    className="group flex h-full min-w-0 flex-col rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600"
+                    className="flex h-full min-w-0 flex-col rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600"
                   >
                     <div className="relative isolate h-36 shrink-0 overflow-hidden bg-gradient-to-br from-blue-900 via-blue-800 to-indigo-900 sm:h-40">
                       {opportunity.image_url ? (
