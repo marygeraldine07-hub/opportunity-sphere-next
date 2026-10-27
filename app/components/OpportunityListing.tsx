@@ -227,8 +227,7 @@ function formatAddedDate(createdAt?: string | null): string {
 }
 
 /**
- * Reads the requested page from the URL.
- * Invalid page values fall back to page 1.
+ * Read the requested page from the URL.
  */
 function getPageFromUrl(): number {
   if (typeof window === "undefined") return 1;
@@ -239,17 +238,31 @@ function getPageFromUrl(): number {
 
   const page = Number(rawPage);
 
-  if (!Number.isSafeInteger(page) || page < 1) return 1;
-
-  return page;
+  return Number.isSafeInteger(page) && page >= 1 ? page : 1;
 }
 
 /**
- * Keeps the page number in the URL without a full page reload.
- * Page 1 uses the clean URL without ?page=1.
+ * Restore the selected sorting option from the URL.
  */
-function updatePageInUrl(
+function getSortFromUrl(): SortOption {
+  if (typeof window === "undefined") return "newest";
+
+  const sort = new URLSearchParams(window.location.search).get("sort");
+
+  if (sort === "deadline" || sort === "oldest" || sort === "newest") {
+    return sort;
+  }
+
+  return "newest";
+}
+
+/**
+ * Preserve pagination and sorting in the URL without reloading the page.
+ * Page 1 and newest sorting use the clean URL without unnecessary parameters.
+ */
+function updateListingUrl(
   page: number,
+  sort: SortOption,
   mode: "push" | "replace" = "replace"
 ): void {
   if (typeof window === "undefined") return;
@@ -260,6 +273,12 @@ function updatePageInUrl(
     url.searchParams.delete("page");
   } else {
     url.searchParams.set("page", String(page));
+  }
+
+  if (sort === "newest") {
+    url.searchParams.delete("sort");
+  } else {
+    url.searchParams.set("sort", sort);
   }
 
   const nextUrl = `${url.pathname}${url.search}${url.hash}`;
@@ -281,7 +300,6 @@ export default function OpportunityListing({
   const pathname = usePathname();
   const listingTopRef = useRef<HTMLElement | null>(null);
 
-  // Prevent the initial URL restoration from being treated as a filter change.
   const filtersInitializedRef = useRef(false);
   const skipNextFilterResetRef = useRef(false);
 
@@ -303,7 +321,10 @@ export default function OpportunityListing({
     setToday(getTodayInNigeria());
   }, []);
 
-  // Restore the requested page and search term from the URL on initial load.
+  /**
+   * Restore search, sorting and pagination on initial page load.
+   * This prevents refreshing page 2 or 3 from resetting the listing.
+   */
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const urlSearch = params.get("search") ?? "";
@@ -313,12 +334,19 @@ export default function OpportunityListing({
       setSearchTerm(urlSearch);
     }
 
+    setSortBy(getSortFromUrl());
     setCurrentPage(getPageFromUrl());
   }, []);
 
-  // Support browser Back and Forward navigation between listing pages.
+  /**
+   * Restore listing state when the visitor uses browser Back or Forward.
+   */
   useEffect(() => {
     function handlePopState() {
+      const params = new URLSearchParams(window.location.search);
+
+      setSearchTerm(params.get("search") ?? "");
+      setSortBy(getSortFromUrl());
       setCurrentPage(getPageFromUrl());
     }
 
@@ -471,15 +499,18 @@ export default function OpportunityListing({
     Math.ceil(sortedOpportunities.length / PAGE_SIZE)
   );
 
-  // Correct invalid page numbers once the listing data is ready.
+  /**
+   * If the restored page exceeds the number of available pages,
+   * move to the last valid page.
+   */
   useEffect(() => {
     if (loading) return;
 
     if (currentPage > totalPages) {
       setCurrentPage(totalPages);
-      updatePageInUrl(totalPages, "replace");
+      updateListingUrl(totalPages, sortBy, "replace");
     }
-  }, [currentPage, totalPages, loading]);
+  }, [currentPage, totalPages, loading, sortBy]);
 
   const visibleOpportunities = useMemo(() => {
     const startIndex = (currentPage - 1) * PAGE_SIZE;
@@ -487,7 +518,10 @@ export default function OpportunityListing({
     return sortedOpportunities.slice(startIndex, startIndex + PAGE_SIZE);
   }, [sortedOpportunities, currentPage]);
 
-  // Reset pagination when the visitor changes filters or sorting.
+  /**
+   * Reset pagination when filters or sorting are deliberately changed.
+   * Restoring the URL on initial load must not trigger this reset.
+   */
   useEffect(() => {
     if (!filtersInitializedRef.current) {
       filtersInitializedRef.current = true;
@@ -500,10 +534,11 @@ export default function OpportunityListing({
     }
 
     setCurrentPage(1);
-    updatePageInUrl(1, "replace");
+    updateListingUrl(1, sortBy, "replace");
   }, [searchTerm, selectedCountry, selectedFunding, sortBy, category]);
 
   const normalizedCategory = normalize(category);
+
   const categoryInfo = CATEGORIES.find(
     (item) =>
       normalize(item.value) === normalizedCategory ||
@@ -531,7 +566,7 @@ export default function OpportunityListing({
     if (nextPage === currentPage) return;
 
     setCurrentPage(nextPage);
-    updatePageInUrl(nextPage, "push");
+    updateListingUrl(nextPage, sortBy, "push");
 
     listingTopRef.current?.scrollIntoView({
       behavior: "smooth",
@@ -547,8 +582,10 @@ export default function OpportunityListing({
     setCurrentPage(1);
 
     const url = new URL(window.location.href);
+
     url.searchParams.delete("search");
     url.searchParams.delete("page");
+    url.searchParams.delete("sort");
 
     window.history.replaceState(
       {},
