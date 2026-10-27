@@ -24,8 +24,6 @@ export const metadata: Metadata = {
     other: {
       "6a97888e-site-verification":
         "0852cdf14c61823e92f3fc189b519bd0",
-      "bitmedia-site-verification":
-        "d37529a9c5dc6e7e839113de2421ee8a",
     },
   },
 
