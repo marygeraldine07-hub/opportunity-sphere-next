@@ -226,12 +226,64 @@ function formatAddedDate(createdAt?: string | null): string {
   });
 }
 
+/**
+ * Reads the requested page from the URL.
+ * Invalid page values fall back to page 1.
+ */
+function getPageFromUrl(): number {
+  if (typeof window === "undefined") return 1;
+
+  const rawPage = new URLSearchParams(window.location.search).get("page");
+
+  if (!rawPage || !/^\d+$/.test(rawPage)) return 1;
+
+  const page = Number(rawPage);
+
+  if (!Number.isSafeInteger(page) || page < 1) return 1;
+
+  return page;
+}
+
+/**
+ * Keeps the page number in the URL without a full page reload.
+ * Page 1 uses the clean URL without ?page=1.
+ */
+function updatePageInUrl(
+  page: number,
+  mode: "push" | "replace" = "replace"
+): void {
+  if (typeof window === "undefined") return;
+
+  const url = new URL(window.location.href);
+
+  if (page <= 1) {
+    url.searchParams.delete("page");
+  } else {
+    url.searchParams.set("page", String(page));
+  }
+
+  const nextUrl = `${url.pathname}${url.search}${url.hash}`;
+  const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+
+  if (nextUrl === currentUrl) return;
+
+  if (mode === "push") {
+    window.history.pushState({}, "", nextUrl);
+  } else {
+    window.history.replaceState({}, "", nextUrl);
+  }
+}
+
 export default function OpportunityListing({
   category = "all",
   initialOpportunities,
 }: OpportunityListingProps) {
   const pathname = usePathname();
   const listingTopRef = useRef<HTMLElement | null>(null);
+
+  // Prevent the initial URL restoration from being treated as a filter change.
+  const filtersInitializedRef = useRef(false);
+  const skipNextFilterResetRef = useRef(false);
 
   const [opportunities, setOpportunities] = useState<Opportunity[]>(
     initialOpportunities ?? []
@@ -251,9 +303,30 @@ export default function OpportunityListing({
     setToday(getTodayInNigeria());
   }, []);
 
+  // Restore the requested page and search term from the URL on initial load.
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    setSearchTerm(params.get("search") ?? "");
+    const urlSearch = params.get("search") ?? "";
+
+    if (urlSearch !== "") {
+      skipNextFilterResetRef.current = true;
+      setSearchTerm(urlSearch);
+    }
+
+    setCurrentPage(getPageFromUrl());
+  }, []);
+
+  // Support browser Back and Forward navigation between listing pages.
+  useEffect(() => {
+    function handlePopState() {
+      setCurrentPage(getPageFromUrl());
+    }
+
+    window.addEventListener("popstate", handlePopState);
+
+    return () => {
+      window.removeEventListener("popstate", handlePopState);
+    };
   }, []);
 
   useEffect(() => {
@@ -398,19 +471,37 @@ export default function OpportunityListing({
     Math.ceil(sortedOpportunities.length / PAGE_SIZE)
   );
 
+  // Correct invalid page numbers once the listing data is ready.
+  useEffect(() => {
+    if (loading) return;
+
+    if (currentPage > totalPages) {
+      setCurrentPage(totalPages);
+      updatePageInUrl(totalPages, "replace");
+    }
+  }, [currentPage, totalPages, loading]);
+
   const visibleOpportunities = useMemo(() => {
     const startIndex = (currentPage - 1) * PAGE_SIZE;
 
     return sortedOpportunities.slice(startIndex, startIndex + PAGE_SIZE);
   }, [sortedOpportunities, currentPage]);
 
+  // Reset pagination when the visitor changes filters or sorting.
   useEffect(() => {
-    setCurrentPage(1);
-  }, [searchTerm, selectedCountry, selectedFunding, sortBy, category]);
+    if (!filtersInitializedRef.current) {
+      filtersInitializedRef.current = true;
+      return;
+    }
 
-  useEffect(() => {
-    setCurrentPage((page) => Math.min(page, totalPages));
-  }, [totalPages]);
+    if (skipNextFilterResetRef.current) {
+      skipNextFilterResetRef.current = false;
+      return;
+    }
+
+    setCurrentPage(1);
+    updatePageInUrl(1, "replace");
+  }, [searchTerm, selectedCountry, selectedFunding, sortBy, category]);
 
   const normalizedCategory = normalize(category);
   const categoryInfo = CATEGORIES.find(
@@ -440,6 +531,7 @@ export default function OpportunityListing({
     if (nextPage === currentPage) return;
 
     setCurrentPage(nextPage);
+    updatePageInUrl(nextPage, "push");
 
     listingTopRef.current?.scrollIntoView({
       behavior: "smooth",
@@ -456,7 +548,13 @@ export default function OpportunityListing({
 
     const url = new URL(window.location.href);
     url.searchParams.delete("search");
-    window.history.replaceState({}, "", url.toString());
+    url.searchParams.delete("page");
+
+    window.history.replaceState(
+      {},
+      "",
+      `${url.pathname}${url.search}${url.hash}`
+    );
   }
 
   return (
