@@ -49,7 +49,13 @@ export default function RootLayout({
   return (
     <html lang="en" data-scroll-behavior="smooth">
       <head>
-       
+        {/* Monetag Push Notifications - Zone 12127594 */}
+        <Script
+          id="monetag-push-12127594"
+          src="https://5gvci.com/act/files/tag.min.js?z=12127594"
+          data-cfasync="false"
+          strategy="afterInteractive"
+        />
 
         {/* Google AdSense */}
         <script
