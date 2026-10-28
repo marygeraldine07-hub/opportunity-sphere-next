@@ -20,12 +20,12 @@ export const metadata: Metadata = {
   },
 
   verification: {
-    other: {
-      "6a97888e-site-verification":
-        "0852cdf14c61823e92f3fc189b519bd0",
-      "kadam-verification":
-        "kadame66c376925a2aad3aba69e03294b1d0f",
-    },
+     other: {
+    "6a97888e-site-verification":
+      "0852cdf14c61823e92f3fc189b519bd0",
+    "393e2c9432dd5e127382af300a7a02ede711038c":
+      "393e2c9432dd5e127382af300a7a02ede711038c",
+  },
   },
 
   other: {
