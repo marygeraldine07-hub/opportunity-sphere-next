@@ -1,4 +1,3 @@
-
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import Script from "next/script";
@@ -24,6 +23,8 @@ export const metadata: Metadata = {
     other: {
       "6a97888e-site-verification":
         "0852cdf14c61823e92f3fc189b519bd0",
+      "kadam-verification":
+        "kadame66c376925a2aad3aba69e03294b1d0f",
     },
   },
 
