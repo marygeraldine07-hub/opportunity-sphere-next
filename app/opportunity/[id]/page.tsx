@@ -623,7 +623,41 @@ async function OpportunityDetailsContent({ params }: PageProps) {
   const relatedOpportunitiesPromise =
     getRelatedOpportunities(opportunity, today);
 
+    let paragraphCount = 0;
+
   const markdownComponents = {
+    p: ({ children }: { children?: React.ReactNode }) => {
+      paragraphCount += 1;
+
+      return (
+        <>
+          <p>{children}</p>
+
+          {paragraphCount === 1 && (
+            <aside className="my-6 rounded-xl border border-blue-200 bg-blue-50 p-4 sm:p-5">
+              <p className="mb-2 text-xs font-bold uppercase tracking-wider text-blue-700">
+                Sponsored Link
+              </p>
+
+              <p className="mb-3 text-sm leading-6 text-gray-700">
+                Explore this sponsored link for additional online resources.
+              </p>
+
+              <a
+                href="https://uplcm.com/4/12123923"
+                target="_blank"
+                rel="sponsored nofollow noopener noreferrer"
+                className="inline-flex max-w-full items-center justify-center gap-2 rounded-lg bg-blue-700 px-4 py-3 text-center font-semibold text-white transition hover:bg-blue-800"
+              >
+                Visit Sponsored Link
+                <span aria-hidden="true">↗</span>
+              </a>
+            </aside>
+          )}
+        </>
+      );
+    },
+
     a: ({
       href,
       children,
@@ -649,7 +683,7 @@ async function OpportunityDetailsContent({ params }: PageProps) {
       );
     },
   };
-
+  
   return (
     <main className="min-h-screen w-full min-w-0 overflow-x-clip bg-gray-50 text-gray-800">
       <header className="w-full border-b border-gray-200 bg-white">
