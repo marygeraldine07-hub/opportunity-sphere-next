@@ -1,3 +1,4 @@
+
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import Script from "next/script";
@@ -23,8 +24,6 @@ export const metadata: Metadata = {
     other: {
       "6a97888e-site-verification":
         "0852cdf14c61823e92f3fc189b519bd0",
-      "393e2c9432dd5e127382af300a7a02ede711038c":
-        "393e2c9432dd5e127382af300a7a02ede711038c",
     },
   },
 
@@ -67,42 +66,6 @@ export default function RootLayout({
       </head>
 
       <body className="flex min-h-screen flex-col">
-        {/* Prizefamily Advertising Script 1 */}
-        <Script
-          id="prizefamily-advertising-1"
-          strategy="afterInteractive"
-          dangerouslySetInnerHTML={{
-            __html: `(function(wci){
-var d = document,
-    s = d.createElement('script'),
-    l = d.currentScript || d.scripts[d.scripts.length - 1];
-s.settings = wci || {};
-s.src = "//prizefamily.com/buX.V/s/dbG/lc0/YmWtci/heem_9HuHZdUJlhkkPvTbcc1CNvjaAZ0pNJjHkotANmzwUh2QMlDLQv3cMSwx";
-s.async = true;
-s.referrerPolicy = "no-referrer-when-downgrade";
-l.parentNode.insertBefore(s, l);
-})({});`,
-          }}
-        />
-
-        {/* Prizefamily Advertising Script 2 */}
-        <Script
-          id="prizefamily-advertising-2"
-          strategy="afterInteractive"
-          dangerouslySetInnerHTML={{
-            __html: `(function(iqbjy){
-var d = document,
-    s = d.createElement('script'),
-    l = d.currentScript || d.scripts[d.scripts.length - 1];
-s.settings = iqbjy || {};
-s.src = "//prizefamily.com/bHX.VmsIdeG/l_0kYjW/cc/KeimL9tugZ/Uil/k/PJTNcG1XNsjYAV0zO/THc/tDNdz_Ul2-MkDqUkwDMcQB";
-s.async = true;
-s.referrerPolicy = "no-referrer-when-downgrade";
-l.parentNode.insertBefore(s, l);
-})({});`,
-          }}
-        />
-
         {/* Monetag Vignette Banner - Zone 12123267 */}
         <Script
           id="monetag-vignette-12123267"
