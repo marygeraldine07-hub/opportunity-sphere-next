@@ -1,3 +1,4 @@
+
 import type { Metadata } from "next";
 import Link from "next/link";
 
@@ -11,7 +12,7 @@ export const metadata: Metadata = {
 };
 
 export default function PrivacyPolicyPage() {
-  const lastUpdated = "October 12, 2026";
+  const lastUpdated = "October 30, 2026";
 
   return (
     <main className="min-h-screen bg-gray-50 px-5 py-12 sm:py-16">
@@ -53,9 +54,9 @@ export default function PrivacyPolicyPage() {
             <p className="mt-3">
               This policy applies to information processed through our
               website and its features, including contact forms, email
-              subscriptions, analytics, and other services we may enable.
-              The information actually processed depends on the features
-              available and how they are configured.
+              subscriptions, analytics, advertising, and other services we
+              may enable. The information actually processed depends on
+              the features available and how they are configured.
             </p>
           </section>
 
@@ -142,8 +143,8 @@ export default function PrivacyPolicyPage() {
                 abuse, or unauthorised activity.
               </li>
               <li>
-                Operating and measuring advertising, if advertising services
-                are enabled.
+                Operating, displaying, and measuring advertisements and
+                supporting advertising services.
               </li>
               <li>
                 Meeting applicable legal obligations and handling legitimate
@@ -216,8 +217,9 @@ export default function PrivacyPolicyPage() {
 
             <p className="mt-3">
               Analytics and advertising services may also use cookies,
-              identifiers, or comparable technologies, subject to their
-              configuration and applicable consent requirements.
+              identifiers, scripts, or comparable technologies to collect
+              information about website usage and interactions with
+              advertisements.
             </p>
 
             <p className="mt-3">
@@ -266,23 +268,46 @@ export default function PrivacyPolicyPage() {
             </h2>
 
             <p>
-              If advertising services, including Google AdSense, are enabled
-              on Opportunity Sphere, advertising providers and their partners
-              may process information through cookies or similar technologies
-              to deliver, personalise where permitted, measure, and protect
-              advertisements.
+              Opportunity Sphere currently uses third-party advertising
+              services, including Monetag, to display advertisements and
+              support the operation and maintenance of our website.
             </p>
 
             <p className="mt-3">
-              The information processed and the available advertising choices
-              depend on the provider, your location, the consent choices
-              applicable to you, and the configuration of the service.
+              Advertising providers may use cookies, web beacons, scripts,
+              device identifiers, IP addresses, and similar technologies
+              to deliver advertisements, measure advertising performance,
+              prevent fraudulent activity, and understand interactions
+              with advertising content.
             </p>
 
             <p className="mt-3">
-              Third-party providers operate under their own privacy policies.
-              We encourage you to review those policies and the privacy
-              controls they offer.
+              Depending on the advertising provider, your location,
+              browser settings, and applicable privacy requirements,
+              these technologies may collect information about your
+              visits, device, browsing activity, and interactions
+              with advertisements.
+            </p>
+
+            <p className="mt-3">
+              Some advertisements may be personalised based on available
+              information, while others may be non-personalised or
+              contextual.
+            </p>
+
+            <p className="mt-3">
+              Monetag and other advertising providers operate under
+              their own privacy policies and terms. Opportunity Sphere
+              does not control all information collection and processing
+              carried out by these independent providers.
+            </p>
+
+            <p className="mt-3">
+              Visitors are encouraged to review the relevant advertising
+              providers' privacy policies and available privacy controls.
+              You may also manage certain tracking technologies through
+              your browser settings and any consent or preference controls
+              provided on our website.
             </p>
           </section>
 
