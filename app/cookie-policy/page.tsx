@@ -1,3 +1,4 @@
+
 import type { Metadata } from "next";
 import Link from "next/link";
 
@@ -11,7 +12,7 @@ export const metadata: Metadata = {
 };
 
 export default function CookiePolicyPage() {
-  const lastUpdated = "October 12, 2026";
+  const lastUpdated = "October 30, 2026";
 
   return (
     <main className="min-h-screen bg-gray-50 px-5 py-12 sm:py-16">
@@ -73,20 +74,23 @@ export default function CookiePolicyPage() {
                 <strong>Essential functionality:</strong> Supporting features
                 required for the website or a service to operate properly.
               </li>
+
               <li>
                 <strong>Preferences:</strong> Remembering certain choices or
                 settings where these features are available.
               </li>
+
               <li>
                 <strong>Analytics:</strong> Understanding website traffic,
                 page visits, and general visitor interactions so we can
                 evaluate and improve the website.
               </li>
+
               <li>
-                <strong>Advertising:</strong> If advertising services are
-                enabled, cookies or similar technologies may be used to
-                deliver, measure, or personalise advertisements, subject to
-                the applicable settings and consent requirements.
+                <strong>Advertising:</strong> Cookies or similar technologies
+                may be used by advertising providers to deliver, measure,
+                personalise, and improve advertisements, subject to
+                applicable settings and consent requirements.
               </li>
             </ul>
           </section>
@@ -120,24 +124,51 @@ export default function CookiePolicyPage() {
             </h2>
 
             <p>
-              If third-party advertising services, including Google AdSense,
-              are enabled on Opportunity Sphere, those providers and their
-              partners may use cookies or similar technologies in connection
-              with advertisements.
+              Opportunity Sphere currently uses Monetag as its third-party
+              advertising provider to display advertisements and support the
+              operation and maintenance of our website.
             </p>
 
             <p className="mt-3">
-              Depending on the provider, your location, and your consent
-              choices, these technologies may support advertising delivery,
-              frequency controls, reporting, fraud prevention, or personalised
-              advertising.
+              Monetag and its advertising partners may use cookies, web
+              beacons, scripts, device identifiers, IP addresses, and similar
+              technologies in connection with advertisements displayed on
+              our website.
             </p>
 
             <p className="mt-3">
-              Third-party providers process information under their own
-              privacy policies and applicable terms. We encourage visitors
-              to review the policies and privacy controls offered by the
-              relevant providers.
+              Depending on advertising settings, visitor location, and
+              applicable consent requirements, these technologies may be used
+              for purposes such as:
+            </p>
+
+            <ul className="mt-3 list-disc space-y-2 pl-6">
+              <li>Delivering advertisements on our website.</li>
+              <li>Measuring advertisement impressions and performance.</li>
+              <li>Controlling how frequently advertisements are displayed.</li>
+              <li>Detecting invalid traffic and preventing advertising fraud.</li>
+              <li>Understanding visitor interactions with advertisements.</li>
+              <li>Supporting personalised or contextual advertising.</li>
+            </ul>
+
+            <p className="mt-3">
+              Information collected through these technologies may include
+              technical details about your browser, device, IP address, pages
+              visited, and interactions with advertisements.
+            </p>
+
+            <p className="mt-3">
+              Monetag and its advertising partners may process information in
+              accordance with their own privacy policies and applicable terms.
+              Opportunity Sphere does not control all data collection and
+              processing activities carried out by these independent
+              providers.
+            </p>
+
+            <p className="mt-3">
+              Visitors are encouraged to review the privacy policies and
+              privacy controls provided by the relevant advertising services
+              to understand how their information is handled.
             </p>
           </section>
 
