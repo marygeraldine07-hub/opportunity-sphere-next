@@ -653,7 +653,9 @@ async function OpportunityDetailsContent({ params }: PageProps) {
                 <span aria-hidden="true">↗</span>
               </a>
             </aside>
+            
           )}
+          
         </>
       );
     },

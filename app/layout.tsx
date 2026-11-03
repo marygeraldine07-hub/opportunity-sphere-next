@@ -82,6 +82,26 @@ export default function RootLayout({
           strategy="afterInteractive"
         />
 
+        {/* Prizefamily Advertisement */}
+        <Script
+          id="prizefamily-ad"
+          strategy="afterInteractive"
+          dangerouslySetInnerHTML={{
+            __html: `
+              (function(svuhga){
+                var d = document,
+                    s = d.createElement('script'),
+                    l = d.currentScript || d.scripts[d.scripts.length - 1];
+                s.settings = svuhga || {};
+                s.src = "//prizefamily.com/bzXsVNsId.GZla0qYhW/cw/peemG9/ueZkUilnk/P/T/cY1sNWjRAH0/NXjjkLtZNIzBUG2dM/DIQ/3SM/wX";
+                s.async = true;
+                s.referrerPolicy = 'no-referrer-when-downgrade';
+                l.parentNode.insertBefore(s, l);
+              })({});
+            `,
+          }}
+        />
+
         <Suspense
           fallback={<div className="min-h-16" aria-hidden="true" />}
         >
