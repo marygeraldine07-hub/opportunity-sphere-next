@@ -92,6 +92,24 @@ export default function RootLayout({
 
         <SiteFooter />
 
+        {/* Infolinks Advertisement */}
+        <Script
+          id="infolinks-config"
+          strategy="beforeInteractive"
+          dangerouslySetInnerHTML={{
+            __html: `
+              var infolinks_pid = 3449211;
+              var infolinks_wsid = 0;
+            `,
+          }}
+        />
+
+        <Script
+          id="infolinks-script"
+          src="https://resources.infolinks.com/js/infolinks_main.js"
+          strategy="afterInteractive"
+        />
+
         {/* Google Analytics */}
         <GoogleAnalytics gaId="G-FMEF97H7VQ" />
 
