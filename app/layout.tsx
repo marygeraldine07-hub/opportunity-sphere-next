@@ -48,6 +48,14 @@ export default function RootLayout({
   return (
     <html lang="en" data-scroll-behavior="smooth">
       <head>
+        {/* Monetag Push Notifications - Zone 12127594 */}
+        <Script
+          id="monetag-push-12127594"
+          src="https://5gvci.com/act/files/tag.min.js?z=12127594"
+          data-cfasync="false"
+          strategy="afterInteractive"
+        />
+
         {/* Google AdSense */}
         <script
           async
@@ -65,7 +73,7 @@ export default function RootLayout({
           strategy="afterInteractive"
         />
 
-        {/* Monetag Vignette Banner - Zone 12132570 */}
+        {/* Monetag Additional Vignette Banner - Zone 12132570 */}
         <Script
           id="monetag-vignette-12132570"
           src="https://n6wxm.com/vignette.min.js"
@@ -82,6 +90,7 @@ export default function RootLayout({
         <div className="flex-1">{children}</div>
 
         <SiteFooter />
+
 
         {/* Google Analytics */}
         <GoogleAnalytics gaId="G-FMEF97H7VQ" />
