@@ -246,9 +246,11 @@ export default function AdminDashboard() {
     router.refresh();
   };
 
+  // Send ALL opportunities that have not expired.
+  // The Edge Function handles expired-opportunity filtering.
   const handleSendOpportunityUpdates = async () => {
     const confirmed = window.confirm(
-      "Are you sure you want to send opportunity updates to all active subscribers?"
+      "Are you sure you want to send ALL current, non-expired opportunities to all active subscribers?"
     );
 
     if (!confirmed) return;
@@ -256,45 +258,20 @@ export default function AdminDashboard() {
     setSendingUpdates(true);
 
     try {
-      const { data: settings, error: settingsError } =
-        await supabase
-          .from("NewsletterSettings")
-          .select("id,last_sent_at")
-          .eq("id", 1)
-          .maybeSingle();
-
-      if (settingsError) throw settingsError;
-
-      const newsletterSettings =
-        settings as NewsletterSettings | null;
-
-      const lastSentAt = newsletterSettings?.last_sent_at ?? null;
-
-      // Keep the full opportunity data here because the email function
-      // may need descriptions, application links and other content.
-      let opportunityQuery = supabase
+      // Fetch all opportunities, regardless of when the last
+      // newsletter was sent.
+      const {
+        data: allOpportunities,
+        error: opportunitiesError,
+      } = await supabase
         .from("Opportunities")
         .select("*")
         .order("created_at", { ascending: false });
 
-      if (lastSentAt) {
-        opportunityQuery = opportunityQuery.gt(
-          "created_at",
-          lastSentAt
-        );
-      }
-
-      const {
-        data: newOpportunities,
-        error: opportunitiesError,
-      } = await opportunityQuery;
-
       if (opportunitiesError) throw opportunitiesError;
 
-      if (!newOpportunities || newOpportunities.length === 0) {
-        alert(
-          "There are no new opportunities to send since the last update."
-        );
+      if (!allOpportunities || allOpportunities.length === 0) {
+        alert("There are no opportunities in the database to send.");
         return;
       }
 
@@ -321,7 +298,7 @@ export default function AdminDashboard() {
           {
             body: {
               subscribers,
-              opportunities: newOpportunities,
+              opportunities: allOpportunities,
             },
           }
         );

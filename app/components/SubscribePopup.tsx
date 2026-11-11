@@ -38,7 +38,7 @@ export default function SubscribePopup() {
     return () => window.clearTimeout(timer);
   }, []);
 
-  // Close the popup immediately after successful subscription.
+  // Close immediately after successful subscription.
   useEffect(() => {
     function handleSubscribed() {
       setIsOpen(false);
@@ -47,10 +47,7 @@ export default function SubscribePopup() {
     window.addEventListener(SUBSCRIBED_EVENT, handleSubscribed);
 
     return () => {
-      window.removeEventListener(
-        SUBSCRIBED_EVENT,
-        handleSubscribed
-      );
+      window.removeEventListener(SUBSCRIBED_EVENT, handleSubscribed);
     };
   }, []);
 
@@ -83,7 +80,7 @@ export default function SubscribePopup() {
 
   return (
     <div
-      className="fixed inset-0 z-[9999] flex items-center justify-center overflow-y-auto bg-slate-950/75 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-[9999] flex items-center justify-center overflow-hidden bg-slate-950/75 p-3 backdrop-blur-sm"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) closePopup();
       }}
@@ -92,52 +89,26 @@ export default function SubscribePopup() {
         role="dialog"
         aria-modal="true"
         aria-labelledby="subscribe-popup-title"
-        className="relative my-auto w-full max-w-xl rounded-3xl border border-slate-700 bg-white p-6 shadow-2xl sm:p-9"
+        className="relative w-full max-w-md max-h-[calc(100dvh-1.5rem)] overflow-hidden rounded-2xl border border-slate-200 bg-white px-5 py-5 shadow-2xl sm:px-6 sm:py-6"
       >
         <button
           type="button"
           onClick={closePopup}
           aria-label="Close popup"
-          className="absolute right-4 top-4 flex h-9 w-9 items-center justify-center rounded-full bg-slate-100 text-2xl text-slate-700 hover:bg-slate-200"
+          className="absolute right-3 top-3 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 text-xl text-slate-700 transition hover:bg-slate-200"
         >
           &times;
         </button>
 
-        <div className="text-center">
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-100 text-3xl">
-            ✉️
-          </div>
-
-          <p className="mt-4 text-sm font-bold uppercase tracking-widest text-emerald-700">
-            Stay informed
-          </p>
-
-          <h2
-            id="subscribe-popup-title"
-            className="mt-2 text-2xl font-extrabold text-slate-900 sm:text-3xl"
-          >
-            Never miss an opportunity!
-          </h2>
-
-          <p className="mt-3 text-sm leading-6 text-slate-600 sm:text-base">
-            Get updates on scholarships, jobs, grants, internships,
-            fellowships and other opportunities delivered to your inbox.
-          </p>
+        <div className="pt-2">
+          <SubscribeForm variant="compact" />
         </div>
 
-        <div className="mt-6">
-          <SubscribeForm />
-        </div>
-
-        <p className="mt-4 text-center text-xs text-slate-500">
-          You can unsubscribe at any time.
-        </p>
-
-        <div className="mt-3 text-center">
+        <div className="mt-4 text-center">
           <button
             type="button"
             onClick={closePopup}
-            className="text-sm font-medium text-slate-600 underline underline-offset-4 hover:text-slate-900"
+            className="text-sm font-medium text-slate-500 underline underline-offset-4 transition hover:text-slate-900"
           >
             Maybe later
           </button>
