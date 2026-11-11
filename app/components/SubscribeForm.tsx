@@ -69,10 +69,14 @@ function isValidEmail(email: string): boolean {
   return /^[a-zA-Z]{2,}$/.test(topLevelDomain);
 }
 
-function markAsSubscribed() {
+function markAsSubscribed(closePopup: boolean) {
   window.localStorage.setItem(SUBSCRIBED_KEY, "true");
 
-  window.dispatchEvent(new Event(SUBSCRIBED_EVENT));
+  // Keep the popup open so the confirmation message is visible.
+  // Other subscription forms can still close an open popup.
+  if (closePopup) {
+    window.dispatchEvent(new Event(SUBSCRIBED_EVENT));
+  }
 }
 
 export default function SubscribeForm({
@@ -165,25 +169,24 @@ export default function SubscribeForm({
       }
 
       if (functionData?.alreadySubscribed === true) {
-        setMessage("This email address is already subscribed.");
+        setMessage(
+          "This email is already registered. If you haven't confirmed your subscription yet, please check your inbox and spam folder for the confirmation email."
+        );
+
         setMessageType("info");
         setEmail("");
-
-        markAsSubscribed();
-
+        markAsSubscribed(!compact);
         return;
       }
 
       setMessage(
-        typeof functionData?.message === "string"
-          ? functionData.message
-          : "You have successfully subscribed! 🎉 Check your email for a welcome message."
+        "Almost there! Please check your email inbox and click the confirmation link to complete your subscription. If you don't see the email, check your spam or junk folder."
       );
 
       setMessageType("success");
       setEmail("");
 
-      markAsSubscribed();
+      markAsSubscribed(!compact);
     } catch (error: unknown) {
       setMessage(
         error instanceof Error
@@ -341,7 +344,11 @@ export default function SubscribeForm({
               <p
                 role="status"
                 aria-live="polite"
-                className={`mt-4 rounded-lg border px-3 py-3 text-sm leading-6 ${messageStyles[messageType]}`}
+                className={`mt-3 rounded-lg border px-3 ${
+                  compact
+                    ? "py-2 text-xs leading-5"
+                    : "py-3 text-sm leading-6"
+                } ${messageStyles[messageType]}`}
               >
                 {message}
               </p>
