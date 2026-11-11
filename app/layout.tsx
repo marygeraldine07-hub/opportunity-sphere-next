@@ -1,3 +1,4 @@
+
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import Script from "next/script";
@@ -5,6 +6,7 @@ import { Analytics } from "@vercel/analytics/next";
 import { GoogleAnalytics } from "@next/third-parties/google";
 import SiteHeader from "./components/SiteHeader";
 import SiteFooter from "./components/SiteFooter";
+import SubscribePopup from "./components/SubscribePopup";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -91,6 +93,8 @@ export default function RootLayout({
 
         <SiteFooter />
 
+        {/* Global Subscription Popup */}
+        <SubscribePopup />
 
         {/* Google Analytics */}
         <GoogleAnalytics gaId="G-FMEF97H7VQ" />

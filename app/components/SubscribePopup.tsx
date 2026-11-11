@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useEffect, useState } from "react";
@@ -5,8 +6,9 @@ import SubscribeForm from "@/app/components/SubscribeForm";
 
 const SUBSCRIBED_KEY = "opportunitySphereSubscribed";
 const DISMISSED_KEY = "opportunitySpherePopupDismissedUntil";
+const SUBSCRIBED_EVENT = "opportunitySphereSubscribed";
 
-const POPUP_DELAY = 20 * 1000;
+const POPUP_DELAY = 10 * 1000;
 const DISMISS_DURATION = 7 * 24 * 60 * 60 * 1000;
 
 export default function SubscribePopup() {
@@ -36,11 +38,28 @@ export default function SubscribePopup() {
     return () => window.clearTimeout(timer);
   }, []);
 
+  // Close the popup immediately after successful subscription.
+  useEffect(() => {
+    function handleSubscribed() {
+      setIsOpen(false);
+    }
+
+    window.addEventListener(SUBSCRIBED_EVENT, handleSubscribed);
+
+    return () => {
+      window.removeEventListener(
+        SUBSCRIBED_EVENT,
+        handleSubscribed
+      );
+    };
+  }, []);
+
   function closePopup() {
     localStorage.setItem(
       DISMISSED_KEY,
       String(Date.now() + DISMISS_DURATION)
     );
+
     setIsOpen(false);
   }
 

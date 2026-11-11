@@ -2,14 +2,20 @@
 "use client";
 
 import { useId, useState, type FormEvent } from "react";
+
 import {
   FunctionsFetchError,
   FunctionsHttpError,
   FunctionsRelayError,
 } from "@supabase/supabase-js";
+
 import { supabase } from "@/lib/supabase";
 
+const SUBSCRIBED_KEY = "opportunitySphereSubscribed";
+const SUBSCRIBED_EVENT = "opportunitySphereSubscribed";
+
 type MessageType = "success" | "error" | "info";
+
 type SubscribeFormProps = {
   variant?: "default" | "compact";
 };
@@ -61,6 +67,12 @@ function isValidEmail(email: string): boolean {
   const topLevelDomain = domainLabels[domainLabels.length - 1];
 
   return /^[a-zA-Z]{2,}$/.test(topLevelDomain);
+}
+
+function markAsSubscribed() {
+  window.localStorage.setItem(SUBSCRIBED_KEY, "true");
+
+  window.dispatchEvent(new Event(SUBSCRIBED_EVENT));
 }
 
 export default function SubscribeForm({
@@ -157,10 +169,7 @@ export default function SubscribeForm({
         setMessageType("info");
         setEmail("");
 
-        window.localStorage.setItem(
-          "opportunitySphereSubscribed",
-          "true"
-        );
+        markAsSubscribed();
 
         return;
       }
@@ -170,19 +179,18 @@ export default function SubscribeForm({
           ? functionData.message
           : "You have successfully subscribed! 🎉 Check your email for a welcome message."
       );
+
       setMessageType("success");
       setEmail("");
 
-      window.localStorage.setItem(
-        "opportunitySphereSubscribed",
-        "true"
-      );
+      markAsSubscribed();
     } catch (error: unknown) {
       setMessage(
         error instanceof Error
           ? error.message
           : "An unexpected error occurred. Please try again."
       );
+
       setMessageType("error");
     } finally {
       setLoading(false);
@@ -256,6 +264,7 @@ export default function SubscribeForm({
               <label htmlFor={`${formId}-website`}>
                 Leave this field empty
               </label>
+
               <input
                 id={`${formId}-website`}
                 type="text"
