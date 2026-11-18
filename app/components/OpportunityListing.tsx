@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -21,6 +22,7 @@ type Opportunity = {
   slug?: string | null;
   created_at?: string | null;
   description?: string | null;
+  publication_status?: string | null;
 };
 
 type OpportunityListingProps = {
@@ -315,12 +317,14 @@ export default function OpportunityListing({
   const pathname = usePathname();
   const listingTopRef = useRef<HTMLElement | null>(null);
 
-  // This ref prevents URL restoration from being mistaken for a user filter change.
   const restoringUrlRef = useRef(false);
   const hasMountedRef = useRef(false);
 
+  // Only published opportunities are accepted as initial data.
   const [opportunities, setOpportunities] = useState<Opportunity[]>(
-    initialOpportunities ?? []
+    (initialOpportunities ?? []).filter(
+      (opportunity) => opportunity.publication_status === "published"
+    )
   );
 
   const [loading, setLoading] = useState(
@@ -341,7 +345,6 @@ export default function OpportunityListing({
 
   /*
    * Restore the requested page, sorting option, and search from the URL.
-   * This effect runs before the user interacts with the listing.
    */
   useEffect(() => {
     restoringUrlRef.current = true;
@@ -353,7 +356,6 @@ export default function OpportunityListing({
     setSortBy(getSortFromUrl());
     setCurrentPage(getPageFromUrl());
 
-    // Allow the state updates above to settle before enabling normal interactions.
     const finishRestoration = () => {
       restoringUrlRef.current = false;
       hasMountedRef.current = true;
@@ -364,7 +366,6 @@ export default function OpportunityListing({
 
   /*
    * Restore listing state when the visitor uses browser Back or Forward.
-   * No history entry is created while restoring state.
    */
   useEffect(() => {
     function handlePopState() {
@@ -387,9 +388,17 @@ export default function OpportunityListing({
     };
   }, []);
 
+  /*
+   * Load opportunities only when the server has not supplied them.
+   * Both initial data and Supabase results must be explicitly published.
+   */
   useEffect(() => {
     if (initialOpportunities !== undefined) {
-      setOpportunities(initialOpportunities);
+      setOpportunities(
+        initialOpportunities.filter(
+          (opportunity) => opportunity.publication_status === "published"
+        )
+      );
       setLoading(false);
       setError("");
       return;
@@ -404,8 +413,9 @@ export default function OpportunityListing({
       const { data, error: queryError } = await supabase
         .from("Opportunities")
         .select(
-          "id, title, organization, category, country, study_level, field, funding, deadline, application_link, image_url, featured, slug, created_at, description"
+          "id, title, organization, category, country, study_level, field, funding, deadline, application_link, image_url, featured, slug, created_at, description, publication_status"
         )
+        .eq("publication_status", "published")
         .order("created_at", { ascending: false })
         .limit(1000);
 
@@ -418,7 +428,12 @@ export default function OpportunityListing({
         setError("We couldn't load opportunities. Please try again.");
         setOpportunities([]);
       } else {
-        setOpportunities((data ?? []) as Opportunity[]);
+        // Apply a second strict check to the returned records.
+        setOpportunities(
+          ((data ?? []) as Opportunity[]).filter(
+            (opportunity) => opportunity.publication_status === "published"
+          )
+        );
       }
 
       setLoading(false);
@@ -450,6 +465,11 @@ export default function OpportunityListing({
     const searchWords = normalizedSearch.split(/\s+/).filter(Boolean);
 
     return opportunities.filter((opportunity) => {
+      // Never display drafts, scheduled records, or records with missing status.
+      if (opportunity.publication_status !== "published") {
+        return false;
+      }
+
       if (!categoryMatches(opportunity, category)) {
         return false;
       }
@@ -542,18 +562,16 @@ export default function OpportunityListing({
   );
 
   const visibleOpportunities = useMemo(() => {
-  const startIndex = (currentPage - 1) * PAGE_SIZE;
+    const startIndex = (currentPage - 1) * PAGE_SIZE;
 
-  return sortedOpportunities.slice(
-    startIndex,
-    startIndex + PAGE_SIZE
-  );
-}, [sortedOpportunities, currentPage]);
+    return sortedOpportunities.slice(
+      startIndex,
+      startIndex + PAGE_SIZE
+    );
+  }, [sortedOpportunities, currentPage]);
 
   /*
    * Keep the requested page if it is valid.
-   * If filtering leaves fewer pages, clamp the current page to the last
-   * available page and synchronise the URL.
    */
   useEffect(() => {
     setCurrentPage((page) => {
@@ -566,16 +584,6 @@ export default function OpportunityListing({
       return correctedPage;
     });
   }, [totalPages, sortBy]);
-
-  /*
-   * IMPORTANT:
-   * There is deliberately no effect here that resets the page whenever
-   * sortBy or searchTerm changes. Such an effect can override the page
-   * restored from the URL during refresh.
-   *
-   * Instead, user-triggered filter changes reset the page directly in
-   * their event handlers below.
-   */
 
   const normalizedCategory = normalize(category);
 

@@ -78,6 +78,8 @@ const fundingOptions = [
 const MAX_IMAGE_SIZE = 100 * 1024;
 const MAX_ORIGINAL_IMAGE_SIZE = 10 * 1024 * 1024;
 
+type PublicationAction = "published" | "scheduled" | "draft";
+
 type OpportunityFormData = {
   title: string;
   organization: string;
@@ -108,7 +110,6 @@ const initialFormData: OpportunityFormData = {
   featured: false,
 };
 
-// FIXED: Explicitly type the intermediate values and array items.
 function cleanStudyLevels(value: unknown): string[] {
   if (value === null || value === undefined || value === "") {
     return [];
@@ -130,7 +131,6 @@ function cleanStudyLevels(value: unknown): string[] {
     result = String(result);
   }
 
-  // TypeScript now knows result is a string in this branch.
   let text: string = String(result);
 
   for (let attempt = 0; attempt < 5; attempt += 1) {
@@ -187,7 +187,6 @@ function formatDeadline(value: unknown): string {
 
   const text = String(value);
 
-  // Avoid timezone shifting a database date such as 2026-11-30.
   if (/^\d{4}-\d{2}-\d{2}$/.test(text)) {
     return text;
   }
@@ -199,6 +198,72 @@ function formatDeadline(value: unknown): string {
   }
 
   return text.slice(0, 10);
+}
+
+/**
+ * Converts a database UTC timestamp into a datetime-local value
+ * using Nigeria's local time zone.
+ */
+function formatNigeriaDateTime(value: string | null | undefined): string {
+  if (!value) {
+    return "";
+  }
+
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) {
+    return "";
+  }
+
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Africa/Lagos",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(date);
+
+  const getPart = (type: string) =>
+    parts.find((part) => part.type === type)?.value ?? "";
+
+  const year = getPart("year");
+  const month = getPart("month");
+  const day = getPart("day");
+  const hour = getPart("hour");
+  const minute = getPart("minute");
+
+  if (!year || !month || !day || !hour || !minute) {
+    return "";
+  }
+
+  return `${year}-${month}-${day}T${hour}:${minute}`;
+}
+
+/**
+ * Converts a datetime-local value into a UTC ISO timestamp.
+ * The selected time is explicitly interpreted as Nigeria time (UTC+1).
+ */
+function convertNigeriaTimeToUTC(value: string): string | null {
+  if (!value || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) {
+    return null;
+  }
+
+  const date = new Date(`${value}:00+01:00`);
+
+  if (Number.isNaN(date.getTime())) {
+    return null;
+  }
+
+  // Verify that the entered calendar date and time are valid.
+  const nigeriaDate = formatNigeriaDateTime(date.toISOString());
+
+  if (nigeriaDate !== value) {
+    return null;
+  }
+
+  return date.toISOString();
 }
 
 function createCanvasBlob(
@@ -302,6 +367,11 @@ export default function EditOpportunityForm({
   const [selectedImage, setSelectedImage] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState("");
 
+  const [publicationAction, setPublicationAction] =
+    useState<PublicationAction>("published");
+
+  const [publishAtLocal, setPublishAtLocal] = useState("");
+
   const previewObjectUrl = useRef<string | null>(null);
 
   const [formData, setFormData] =
@@ -382,6 +452,24 @@ export default function EditOpportunityForm({
 
         setFormData(loadedForm);
         setImagePreview(loadedForm.image_url);
+
+        // Restore the existing publication settings.
+        const savedStatus = data.publication_status;
+
+        if (
+          savedStatus === "published" ||
+          savedStatus === "scheduled" ||
+          savedStatus === "draft"
+        ) {
+          setPublicationAction(savedStatus);
+        } else {
+          setPublicationAction("published");
+        }
+
+        // Restore the scheduled publication date in Nigeria time.
+        setPublishAtLocal(
+          formatNigeriaDateTime(data.publish_at ?? null)
+        );
       } catch (error: unknown) {
         if (!cancelled) {
           setErrorMessage(
@@ -473,11 +561,22 @@ export default function EditOpportunityForm({
     setFormData((current) => {
       const alreadySelected = current.study_level.includes(level);
 
+      if (level === "All Levels") {
+        return {
+          ...current,
+          study_level: alreadySelected ? [] : ["All Levels"],
+        };
+      }
+
+      const otherLevels = current.study_level.filter(
+        (item) => item !== "All Levels",
+      );
+
       return {
         ...current,
         study_level: alreadySelected
-          ? current.study_level.filter((item) => item !== level)
-          : [...current.study_level, level],
+          ? otherLevels.filter((item) => item !== level)
+          : [...otherLevels, level],
       };
     });
   }
@@ -592,6 +691,10 @@ export default function EditOpportunityForm({
     event.preventDefault();
     setErrorMessage("");
 
+    if (saving) {
+      return;
+    }
+
     if (!id) {
       setErrorMessage("The opportunity ID is missing.");
       return;
@@ -627,6 +730,44 @@ export default function EditOpportunityForm({
       return;
     }
 
+    if (
+      formData.application_link.trim() &&
+      !/^https?:\/\/[^\s]+$/i.test(formData.application_link.trim())
+    ) {
+      setErrorMessage(
+        "Enter a valid application URL beginning with https:// or http://.",
+      );
+      return;
+    }
+
+    // Validate publication settings before updating the database.
+    let publishAt: string | null = null;
+
+    if (publicationAction === "scheduled") {
+      if (!publishAtLocal) {
+        setErrorMessage(
+          "Please select the date and time when this opportunity should be published.",
+        );
+        return;
+      }
+
+      publishAt = convertNigeriaTimeToUTC(publishAtLocal);
+
+      if (!publishAt) {
+        setErrorMessage(
+          "Please enter a valid publication date and time.",
+        );
+        return;
+      }
+
+      if (new Date(publishAt).getTime() <= Date.now()) {
+        setErrorMessage(
+          "The scheduled publication time must be in the future. Please select a later date and time.",
+        );
+        return;
+      }
+    }
+
     setSaving(true);
 
     try {
@@ -653,12 +794,17 @@ export default function EditOpportunityForm({
         country: formData.country.trim(),
         field: formData.field,
         study_level: formData.study_level,
-        funding: formData.funding.trim(),
+        funding: formData.funding.trim() || null,
         deadline: formData.deadline || null,
         description: formData.description.trim(),
         application_link: formData.application_link.trim(),
         image_url: finalImageUrl,
         featured: formData.featured,
+
+        // Publication settings
+        publication_status: publicationAction,
+        publish_at:
+          publicationAction === "scheduled" ? publishAt : null,
       };
 
       const { data, error } = await supabase
@@ -750,7 +896,7 @@ export default function EditOpportunityForm({
               Edit Opportunity
             </h1>
             <p className="mt-2 text-sm text-gray-600">
-              Update the details and application information for this opportunity.
+              Update the details, application information, and publication settings for this opportunity.
             </p>
           </div>
 
@@ -1002,6 +1148,7 @@ export default function EditOpportunityForm({
                   type="file"
                   accept="image/jpeg,image/png,image/webp"
                   onChange={handleImageChange}
+                  disabled={saving}
                   className="mt-2 block w-full rounded-lg border border-gray-300 bg-white p-3 text-sm text-gray-700 file:mr-4 file:rounded-md file:border-0 file:bg-blue-50 file:px-3 file:py-2 file:font-semibold file:text-blue-700 hover:file:bg-blue-100"
                 />
                 <p className="mt-2 text-xs text-gray-500">
@@ -1050,6 +1197,146 @@ export default function EditOpportunityForm({
             </div>
           </section>
 
+          {/* Publication settings */}
+          <section className={sectionClass}>
+            <div className="mb-6 border-b border-gray-100 pb-4">
+              <h2 className="text-lg font-bold text-gray-900">
+                Publication settings
+              </h2>
+              <p className="mt-1 text-sm text-gray-600">
+                Choose when this opportunity should become visible on Opportunity Sphere.
+              </p>
+            </div>
+
+            <div className="space-y-3">
+              <label
+                className={`flex cursor-pointer items-start gap-3 rounded-lg border p-4 transition ${
+                  publicationAction === "published"
+                    ? "border-blue-600 bg-blue-50"
+                    : "border-gray-200 hover:bg-gray-50"
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="publicationAction"
+                  value="published"
+                  checked={publicationAction === "published"}
+                  onChange={() => {
+                    setPublicationAction("published");
+                    setErrorMessage("");
+                  }}
+                  className="mt-1 size-4 accent-blue-700"
+                />
+
+                <span>
+                  <span className="block text-sm font-semibold text-gray-900">
+                    Publish Now
+                  </span>
+                  <span className="mt-1 block text-xs text-gray-600">
+                    Make this opportunity immediately available to visitors.
+                  </span>
+                </span>
+              </label>
+
+              <label
+                className={`flex cursor-pointer items-start gap-3 rounded-lg border p-4 transition ${
+                  publicationAction === "scheduled"
+                    ? "border-blue-600 bg-blue-50"
+                    : "border-gray-200 hover:bg-gray-50"
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="publicationAction"
+                  value="scheduled"
+                  checked={publicationAction === "scheduled"}
+                  onChange={() => {
+                    setPublicationAction("scheduled");
+                    setErrorMessage("");
+                  }}
+                  className="mt-1 size-4 accent-blue-700"
+                />
+
+                <span>
+                  <span className="block text-sm font-semibold text-gray-900">
+                    Schedule Publication
+                  </span>
+                  <span className="mt-1 block text-xs text-gray-600">
+                    Choose a future date and time. Supabase will publish it automatically, even when you are not logged in.
+                  </span>
+                </span>
+              </label>
+
+              <label
+                className={`flex cursor-pointer items-start gap-3 rounded-lg border p-4 transition ${
+                  publicationAction === "draft"
+                    ? "border-blue-600 bg-blue-50"
+                    : "border-gray-200 hover:bg-gray-50"
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="publicationAction"
+                  value="draft"
+                  checked={publicationAction === "draft"}
+                  onChange={() => {
+                    setPublicationAction("draft");
+                    setErrorMessage("");
+                  }}
+                  className="mt-1 size-4 accent-blue-700"
+                />
+
+                <span>
+                  <span className="block text-sm font-semibold text-gray-900">
+                    Save as Draft
+                  </span>
+                  <span className="mt-1 block text-xs text-gray-600">
+                    Keep this opportunity private. It will not appear on the public website.
+                  </span>
+                </span>
+              </label>
+            </div>
+
+            {publicationAction === "scheduled" && (
+              <div className="mt-5 rounded-lg border border-blue-200 bg-blue-50 p-4">
+                <label
+                  htmlFor="publish_at"
+                  className="block text-sm font-semibold text-gray-900"
+                >
+                  Publication date and time (Nigeria time) *
+                </label>
+
+                <input
+                  id="publish_at"
+                  type="datetime-local"
+                  value={publishAtLocal}
+                  onChange={(event) => {
+                    setPublishAtLocal(event.target.value);
+                    setErrorMessage("");
+                  }}
+                  required={publicationAction === "scheduled"}
+                  className="mt-2 w-full rounded-lg border border-gray-300 bg-white px-4 py-3 text-sm text-gray-900 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
+                />
+
+                <p className="mt-2 text-xs leading-5 text-gray-600">
+                  The selected time is interpreted as West Africa Time (WAT, UTC+1). The opportunity remains hidden until the scheduled time. Supabase checks for due publications every minute.
+                </p>
+              </div>
+            )}
+
+            {publicationAction === "published" && (
+              <p className="mt-4 rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800">
+                This opportunity will be publicly visible after you save your changes.
+              </p>
+            )}
+
+            {publicationAction === "draft" && (
+              <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+                This opportunity will be hidden from public visitors after you save your changes.
+              </p>
+            )}
+          </section>
+
           {errorMessage && (
             <div
               role="alert"
@@ -1075,7 +1362,13 @@ export default function EditOpportunityForm({
               disabled={saving}
               className="rounded-lg bg-blue-700 px-6 py-3 text-sm font-semibold text-white shadow-sm hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-60"
             >
-              {saving ? "Uploading & saving..." : "Save Changes"}
+              {saving
+                ? "Uploading & saving..."
+                : publicationAction === "published"
+                  ? "Save & Publish"
+                  : publicationAction === "scheduled"
+                    ? "Save & Schedule"
+                    : "Save as Draft"}
             </button>
           </div>
         </form>

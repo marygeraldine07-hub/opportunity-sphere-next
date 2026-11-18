@@ -1,6 +1,5 @@
 
 import type { Metadata } from "next";
-import { cacheLife, cacheTag } from "next/cache";
 import { connection } from "next/server";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -26,6 +25,7 @@ type Opportunity = {
   description: string | null;
   slug: string | null;
   created_at: string | null;
+  publication_status?: string | null;
 };
 
 type PageProps = {
@@ -50,7 +50,7 @@ const SITE_URL = "https://www.opportunitysphere.com";
 const SITE_NAME = "Opportunity Sphere";
 
 const OPPORTUNITY_COLUMNS =
-  "id, title, organization, category, country, study_level, field, funding, deadline, application_link, image_url, description, slug, created_at";
+  "id, title, organization, category, country, study_level, field, funding, deadline, application_link, image_url, description, slug, created_at, publication_status";
 
 function normalizeArrayValue(value: unknown): string[] {
   const result: string[] = [];
@@ -293,18 +293,24 @@ function getAbsoluteImageUrl(
   }
 }
 
+/**
+ * Only published opportunities can be returned by this public lookup.
+ *
+ * First, look up the URL as a slug. If no matching slug exists, check
+ * whether the URL contains a UUID and look up the database ID.
+ *
+ * This function intentionally does not use persistent Next.js caching.
+ * That prevents an old cached publication status from keeping an
+ * unpublished opportunity accessible through its detail page.
+ */
 async function getOpportunityBySlugOrId(
   id: string
 ): Promise<Opportunity | null> {
-  "use cache";
-
-  cacheLife("minutes");
-  cacheTag("opportunities", `opportunity-${id}`);
-
   const { data: bySlug, error: slugError } = await supabase
     .from("Opportunities")
     .select(OPPORTUNITY_COLUMNS)
     .eq("slug", id)
+    .eq("publication_status", "published")
     .maybeSingle();
 
   if (slugError) {
@@ -318,12 +324,17 @@ async function getOpportunityBySlugOrId(
     return bySlug as Opportunity;
   }
 
-  if (!/^\d+$/.test(id)) return null;
+  // The Opportunities.id column is UUID, not an integer.
+  const uuidPattern =
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+  if (!uuidPattern.test(id)) return null;
 
   const { data: byId, error: idError } = await supabase
     .from("Opportunities")
     .select(OPPORTUNITY_COLUMNS)
-    .eq("id", Number(id))
+    .eq("id", id)
+    .eq("publication_status", "published")
     .maybeSingle();
 
   if (idError) {
@@ -443,19 +454,20 @@ function getRelatedScore(
   return score;
 }
 
+/**
+ * Fetch only published opportunities for the related-opportunities section.
+ * This query also avoids persistent caching so changes in publication
+ * status are reflected without waiting for a cached result to expire.
+ */
 async function getRecentRelatedOpportunityRecords():
   Promise<RelatedOpportunityRecord[]> {
-  "use cache";
-
-  cacheLife("minutes");
-  cacheTag("opportunities");
-
   const columns =
     "id, title, organization, category, country, study_level, field, funding, deadline, image_url, slug";
 
   const { data, error } = await supabase
     .from("Opportunities")
     .select(columns)
+    .eq("publication_status", "published")
     .order("created_at", { ascending: false })
     .limit(30);
 
@@ -519,8 +531,6 @@ async function RelatedOpportunitiesSection({
 
       <div className="grid w-full min-w-0 grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
         {relatedOpportunities.map((item) => {
-          const itemExpired = isOpportunityExpired(item.deadline, today);
-
           return (
             <article
               key={String(item.id)}
@@ -546,12 +556,6 @@ async function RelatedOpportunitiesSection({
                   <p className="mb-2 break-words text-xs font-semibold uppercase tracking-wide text-blue-700">
                     {formatList(item.category)}
                   </p>
-
-                  {itemExpired && (
-                    <span className="mb-3 inline-flex max-w-full rounded-full border border-red-200 bg-red-50 px-3 py-1 text-xs font-bold text-red-700">
-                      Application Closed
-                    </span>
-                  )}
 
                   <h3 className="break-words text-lg font-bold leading-snug text-gray-900">
                     {item.title}
@@ -623,7 +627,7 @@ async function OpportunityDetailsContent({ params }: PageProps) {
   const relatedOpportunitiesPromise =
     getRelatedOpportunities(opportunity, today);
 
-    let paragraphCount = 0;
+  let paragraphCount = 0;
 
   const markdownComponents = {
     p: ({ children }: { children?: React.ReactNode }) => {
@@ -653,9 +657,7 @@ async function OpportunityDetailsContent({ params }: PageProps) {
                 <span aria-hidden="true">↗</span>
               </a>
             </aside>
-            
           )}
-          
         </>
       );
     },
@@ -685,7 +687,7 @@ async function OpportunityDetailsContent({ params }: PageProps) {
       );
     },
   };
-  
+
   return (
     <main className="min-h-screen w-full min-w-0 overflow-x-clip bg-gray-50 text-gray-800">
       <header className="w-full border-b border-gray-200 bg-white">

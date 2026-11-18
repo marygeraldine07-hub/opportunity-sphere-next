@@ -1,3 +1,4 @@
+
 import { createClient } from "@supabase/supabase-js";
 import { unstable_cache } from "next/cache";
 import { Suspense } from "react";
@@ -19,6 +20,7 @@ type Opportunity = {
   slug: string | null;
   created_at: string | null;
   description: string | null;
+  publication_status?: string | null;
 };
 
 type OpportunityRow = Opportunity;
@@ -35,6 +37,7 @@ function shortenDescription(
 
   const shortened = cleaned.slice(0, maxLength);
   const lastSpace = shortened.lastIndexOf(" ");
+
   const readable =
     lastSpace > 120
       ? shortened.slice(0, lastSpace)
@@ -62,8 +65,9 @@ const getCachedOpportunities = unstable_cache(
     const { data, error } = await supabase
       .from("Opportunities")
       .select(
-        "id, title, organization, category, country, study_level, field, funding, deadline, application_link, image_url, featured, slug, created_at, description"
+        "id, title, organization, category, country, study_level, field, funding, deadline, application_link, image_url, featured, slug, created_at, description, publication_status"
       )
+      .eq("publication_status", "published")
       .order("created_at", { ascending: false })
       .limit(1000);
 
@@ -84,9 +88,9 @@ const getCachedOpportunities = unstable_cache(
       })
     );
   },
-  ["all-opportunities-listing-v2"],
+  ["all-opportunities-listing-v3"],
   {
-    revalidate: 300,
+    revalidate: 60,
     tags: ["opportunities"],
   }
 );

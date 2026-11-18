@@ -79,6 +79,8 @@ const fundingOptions = [
 const MAX_ORIGINAL_IMAGE_SIZE = 10 * 1024 * 1024;
 const TARGET_IMAGE_SIZE = 100 * 1024;
 
+type PublicationAction = "published" | "scheduled" | "draft";
+
 type FormData = {
   title: string;
   organization: string;
@@ -130,6 +132,20 @@ function createSlug(title: string): string {
     .replace(/\s+/g, "-")
     .replace(/-+/g, "-")
     .replace(/^-|-$/g, "");
+}
+
+// Converts a datetime-local value into a UTC ISO timestamp.
+// The selected time is explicitly interpreted as Nigeria time (UTC+1).
+function convertNigeriaTimeToUTC(value: string): string | null {
+  if (!value) return null;
+
+  const date = new Date(`${value}:00+01:00`);
+
+  if (Number.isNaN(date.getTime())) {
+    return null;
+  }
+
+  return date.toISOString();
 }
 
 function loadImage(file: File): Promise<HTMLImageElement> {
@@ -226,6 +242,11 @@ export default function AdminAddOpportunity() {
 
   const [formData, setFormData] =
     useState<FormData>(initialFormData);
+
+  const [publicationAction, setPublicationAction] =
+    useState<PublicationAction>("published");
+
+  const [publishAtLocal, setPublishAtLocal] = useState("");
 
   const [selectedImage, setSelectedImage] =
     useState<File | null>(null);
@@ -460,7 +481,6 @@ export default function AdminAddOpportunity() {
     try {
       const compressedFile = await compressImage(file);
 
-      // Ignore results from an older image-selection operation.
       if (
         !mountedRef.current ||
         requestId !== imageRequestRef.current
@@ -537,7 +557,6 @@ export default function AdminAddOpportunity() {
       .getPublicUrl(filePath);
 
     if (!data.publicUrl) {
-      // Best-effort cleanup if a public URL cannot be retrieved.
       const { error: cleanupError } = await supabase.storage
         .from("opportunity-images")
         .remove([filePath]);
@@ -636,11 +655,32 @@ export default function AdminAddOpportunity() {
       }
     }
 
-    if (processingImage) {
-      setErrorMessage(
-        "Please wait for image compression to finish."
-      );
-      return;
+    // A scheduled opportunity must have a valid future publication time.
+    let publishAt: string | null = null;
+
+    if (publicationAction === "scheduled") {
+      if (!publishAtLocal) {
+        setErrorMessage(
+          "Please select the date and time when this opportunity should be published."
+        );
+        return;
+      }
+
+      publishAt = convertNigeriaTimeToUTC(publishAtLocal);
+
+      if (!publishAt) {
+        setErrorMessage(
+          "Please enter a valid publication date and time."
+        );
+        return;
+      }
+
+      if (new Date(publishAt).getTime() <= Date.now()) {
+        setErrorMessage(
+          "The scheduled publication time must be in the future. Please select a later date and time."
+        );
+        return;
+      }
     }
 
     setSaving(true);
@@ -682,6 +722,12 @@ export default function AdminAddOpportunity() {
         application_link: formData.application_link.trim(),
         image_url: imageUrl,
         featured: formData.featured,
+
+        // Publication controls
+        publication_status: publicationAction,
+        publish_at: publicationAction === "scheduled"
+          ? publishAt
+          : null,
       };
 
       const { error: insertError } = await supabase
@@ -696,7 +742,14 @@ export default function AdminAddOpportunity() {
       // Do not remove the uploaded image after this point.
       uploadedImagePath = null;
 
-      router.push("/admin");
+      if (publicationAction === "published") {
+        router.push("/admin");
+      } else if (publicationAction === "scheduled") {
+        router.push("/admin");
+      } else {
+        router.push("/admin");
+      }
+
       router.refresh();
     } catch (error: unknown) {
       console.error("Error adding opportunity:", error);
@@ -720,6 +773,21 @@ export default function AdminAddOpportunity() {
     } finally {
       setSaving(false);
     }
+  };
+
+  const submitButtonText = () => {
+    if (processingImage) return "Processing image...";
+    if (saving) return "Uploading and saving...";
+
+    if (publicationAction === "published") {
+      return "Publish Opportunity";
+    }
+
+    if (publicationAction === "scheduled") {
+      return "Schedule Publication";
+    }
+
+    return "Save as Draft";
   };
 
   if (checkingAuth) {
@@ -746,7 +814,7 @@ export default function AdminAddOpportunity() {
             </h1>
 
             <p className="mt-2 text-sm text-slate-600">
-              Publish a new opportunity on Opportunity Sphere.
+              Add an opportunity and choose when it should become visible on Opportunity Sphere.
             </p>
           </div>
 
@@ -1130,6 +1198,135 @@ export default function AdminAddOpportunity() {
             </label>
           </section>
 
+          {/* Publication settings */}
+          <section className="space-y-5 rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
+            <div>
+              <h2 className="text-lg font-bold">
+                Publication settings
+              </h2>
+
+              <p className="mt-1 text-sm text-slate-600">
+                Choose whether this opportunity should be published immediately, published automatically later, or saved privately as a draft.
+              </p>
+            </div>
+
+            <div className="space-y-3">
+              <label
+                className={`flex cursor-pointer items-start gap-3 rounded-lg border p-4 transition ${
+                  publicationAction === "published"
+                    ? "border-blue-600 bg-blue-50"
+                    : "border-slate-200 hover:bg-slate-50"
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="publicationAction"
+                  value="published"
+                  checked={publicationAction === "published"}
+                  onChange={() => {
+                    setPublicationAction("published");
+                    setErrorMessage("");
+                  }}
+                  className="mt-1 size-4 accent-blue-700"
+                />
+
+                <span>
+                  <span className="block text-sm font-semibold">
+                    Publish Now
+                  </span>
+                  <span className="mt-1 block text-xs text-slate-600">
+                    Make this opportunity immediately available to visitors.
+                  </span>
+                </span>
+              </label>
+
+              <label
+                className={`flex cursor-pointer items-start gap-3 rounded-lg border p-4 transition ${
+                  publicationAction === "scheduled"
+                    ? "border-blue-600 bg-blue-50"
+                    : "border-slate-200 hover:bg-slate-50"
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="publicationAction"
+                  value="scheduled"
+                  checked={publicationAction === "scheduled"}
+                  onChange={() => {
+                    setPublicationAction("scheduled");
+                    setErrorMessage("");
+                  }}
+                  className="mt-1 size-4 accent-blue-700"
+                />
+
+                <span>
+                  <span className="block text-sm font-semibold">
+                    Schedule Publication
+                  </span>
+                  <span className="mt-1 block text-xs text-slate-600">
+                    Choose a future date and time. Supabase will publish it automatically, even when you are not logged in.
+                  </span>
+                </span>
+              </label>
+
+              <label
+                className={`flex cursor-pointer items-start gap-3 rounded-lg border p-4 transition ${
+                  publicationAction === "draft"
+                    ? "border-blue-600 bg-blue-50"
+                    : "border-slate-200 hover:bg-slate-50"
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="publicationAction"
+                  value="draft"
+                  checked={publicationAction === "draft"}
+                  onChange={() => {
+                    setPublicationAction("draft");
+                    setErrorMessage("");
+                  }}
+                  className="mt-1 size-4 accent-blue-700"
+                />
+
+                <span>
+                  <span className="block text-sm font-semibold">
+                    Save as Draft
+                  </span>
+                  <span className="mt-1 block text-xs text-slate-600">
+                    Save this opportunity privately. It will not appear on the public website.
+                  </span>
+                </span>
+              </label>
+            </div>
+
+            {publicationAction === "scheduled" && (
+              <div className="rounded-lg border border-blue-200 bg-blue-50 p-4">
+                <label
+                  htmlFor="publish_at"
+                  className="mb-2 block text-sm font-semibold text-slate-900"
+                >
+                  Publication date and time (Nigeria time) *
+                </label>
+
+                <input
+                  id="publish_at"
+                  type="datetime-local"
+                  value={publishAtLocal}
+                  onChange={(event) => {
+                    setPublishAtLocal(event.target.value);
+                    setErrorMessage("");
+                  }}
+                  required={publicationAction === "scheduled"}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-4 py-3 text-sm outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
+                />
+
+                <p className="mt-2 text-xs leading-5 text-slate-600">
+                  The time you select is interpreted as West Africa Time (WAT, UTC+1). The opportunity will remain hidden until its scheduled publication time.
+                </p>
+              </div>
+            )}
+          </section>
+
           {/* Messages */}
           {errorMessage && (
             <div
@@ -1137,7 +1334,7 @@ export default function AdminAddOpportunity() {
               className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800"
             >
               <p className="font-bold">
-                Unable to add opportunity
+                Unable to save opportunity
               </p>
               <p className="mt-1">{errorMessage}</p>
             </div>
@@ -1170,11 +1367,7 @@ export default function AdminAddOpportunity() {
               }
               className="inline-flex items-center justify-center rounded-lg bg-blue-700 px-6 py-3 text-sm font-bold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-60"
             >
-              {processingImage
-                ? "Processing image..."
-                : saving
-                  ? "Uploading and saving..."
-                  : "Add Opportunity"}
+              {submitButtonText()}
             </button>
           </div>
         </form>
