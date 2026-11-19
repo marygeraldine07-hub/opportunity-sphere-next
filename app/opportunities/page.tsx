@@ -19,8 +19,9 @@ type Opportunity = {
   featured: boolean | null;
   slug: string | null;
   created_at: string | null;
+  publish_at: string | null;
+  publication_status: string | null;
   description: string | null;
-  publication_status?: string | null;
 };
 
 type OpportunityRow = Opportunity;
@@ -65,9 +66,13 @@ const getCachedOpportunities = unstable_cache(
     const { data, error } = await supabase
       .from("Opportunities")
       .select(
-        "id, title, organization, category, country, study_level, field, funding, deadline, application_link, image_url, featured, slug, created_at, description, publication_status"
+        "id, title, organization, category, country, study_level, field, funding, deadline, application_link, image_url, featured, slug, created_at, publish_at, description, publication_status"
       )
       .eq("publication_status", "published")
+      .order("publish_at", {
+        ascending: false,
+        nullsFirst: false,
+      })
       .order("created_at", { ascending: false })
       .limit(1000);
 
@@ -88,7 +93,7 @@ const getCachedOpportunities = unstable_cache(
       })
     );
   },
-  ["all-opportunities-listing-v3"],
+  ["all-opportunities-listing-v4"],
   {
     revalidate: 60,
     tags: ["opportunities"],

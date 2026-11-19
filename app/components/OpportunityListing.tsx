@@ -21,6 +21,7 @@ type Opportunity = {
   featured?: boolean | null;
   slug?: string | null;
   created_at?: string | null;
+  publish_at?: string | null;
   description?: string | null;
   publication_status?: string | null;
 };
@@ -236,12 +237,36 @@ function formatDeadline(deadline?: string | null): string {
   });
 }
 
-function formatAddedDate(createdAt?: string | null): string {
-  if (!createdAt) {
+/**
+ * The publication date is the date the opportunity is intended
+ * to appear publicly, not the date the admin created the record.
+ *
+ * Older opportunities without publish_at use created_at as fallback.
+ */
+function getPublicationDate(opportunity: Opportunity): string | null {
+  return opportunity.publish_at || opportunity.created_at || null;
+}
+
+function getPublicationTimestamp(opportunity: Opportunity): number {
+  const publicationDate = getPublicationDate(opportunity);
+
+  if (!publicationDate) {
+    return 0;
+  }
+
+  const timestamp = new Date(publicationDate).getTime();
+
+  return Number.isNaN(timestamp) ? 0 : timestamp;
+}
+
+function formatPublicationDate(opportunity: Opportunity): string {
+  const publicationDate = getPublicationDate(opportunity);
+
+  if (!publicationDate) {
     return "";
   }
 
-  const date = new Date(createdAt);
+  const date = new Date(publicationDate);
 
   if (Number.isNaN(date.getTime())) {
     return "";
@@ -251,7 +276,7 @@ function formatAddedDate(createdAt?: string | null): string {
     day: "numeric",
     month: "short",
     year: "numeric",
-    timeZone: "UTC",
+    timeZone: "Africa/Lagos",
   });
 }
 
@@ -273,10 +298,6 @@ function getSortFromUrl(): SortOption {
   return "newest";
 }
 
-/**
- * Updates the URL while preserving unrelated query parameters.
- * Page 1 and the default sorting option are omitted from the URL.
- */
 function updateListingUrl(
   page: number,
   sort: SortOption,
@@ -318,9 +339,7 @@ export default function OpportunityListing({
   const listingTopRef = useRef<HTMLElement | null>(null);
 
   const restoringUrlRef = useRef(false);
-  const hasMountedRef = useRef(false);
 
-  // Only published opportunities are accepted as initial data.
   const [opportunities, setOpportunities] = useState<Opportunity[]>(
     (initialOpportunities ?? []).filter(
       (opportunity) => opportunity.publication_status === "published"
@@ -343,38 +362,25 @@ export default function OpportunityListing({
     setToday(getTodayInNigeria());
   }, []);
 
-  /*
-   * Restore the requested page, sorting option, and search from the URL.
-   */
   useEffect(() => {
     restoringUrlRef.current = true;
 
     const params = new URLSearchParams(window.location.search);
-    const urlSearch = params.get("search") ?? "";
 
-    setSearchTerm(urlSearch);
+    setSearchTerm(params.get("search") ?? "");
     setSortBy(getSortFromUrl());
     setCurrentPage(getPageFromUrl());
 
-    const finishRestoration = () => {
-      restoringUrlRef.current = false;
-      hasMountedRef.current = true;
-    };
-
-    finishRestoration();
+    restoringUrlRef.current = false;
   }, []);
 
-  /*
-   * Restore listing state when the visitor uses browser Back or Forward.
-   */
   useEffect(() => {
     function handlePopState() {
       restoringUrlRef.current = true;
 
       const params = new URLSearchParams(window.location.search);
-      const urlSearch = params.get("search") ?? "";
 
-      setSearchTerm(urlSearch);
+      setSearchTerm(params.get("search") ?? "");
       setSortBy(getSortFromUrl());
       setCurrentPage(getPageFromUrl());
 
@@ -389,8 +395,9 @@ export default function OpportunityListing({
   }, []);
 
   /*
-   * Load opportunities only when the server has not supplied them.
-   * Both initial data and Supabase results must be explicitly published.
+   * Load opportunities only when server data has not been supplied.
+   * Include publish_at in the query so scheduled publication dates
+   * are available in both loading methods.
    */
   useEffect(() => {
     if (initialOpportunities !== undefined) {
@@ -399,6 +406,7 @@ export default function OpportunityListing({
           (opportunity) => opportunity.publication_status === "published"
         )
       );
+
       setLoading(false);
       setError("");
       return;
@@ -413,9 +421,13 @@ export default function OpportunityListing({
       const { data, error: queryError } = await supabase
         .from("Opportunities")
         .select(
-          "id, title, organization, category, country, study_level, field, funding, deadline, application_link, image_url, featured, slug, created_at, description, publication_status"
+          "id, title, organization, category, country, study_level, field, funding, deadline, application_link, image_url, featured, slug, created_at, publish_at, description, publication_status"
         )
         .eq("publication_status", "published")
+        .order("publish_at", {
+          ascending: false,
+          nullsFirst: false,
+        })
         .order("created_at", { ascending: false })
         .limit(1000);
 
@@ -428,7 +440,6 @@ export default function OpportunityListing({
         setError("We couldn't load opportunities. Please try again.");
         setOpportunities([]);
       } else {
-        // Apply a second strict check to the returned records.
         setOpportunities(
           ((data ?? []) as Opportunity[]).filter(
             (opportunity) => opportunity.publication_status === "published"
@@ -465,7 +476,6 @@ export default function OpportunityListing({
     const searchWords = normalizedSearch.split(/\s+/).filter(Boolean);
 
     return opportunities.filter((opportunity) => {
-      // Never display drafts, scheduled records, or records with missing status.
       if (opportunity.publication_status !== "published") {
         return false;
       }
@@ -476,7 +486,6 @@ export default function OpportunityListing({
 
       const expired = isExpired(opportunity, today);
 
-      // Expired opportunities remain searchable but are hidden during normal browsing.
       if (expired && !normalizedSearch) {
         return false;
       }
@@ -527,16 +536,17 @@ export default function OpportunityListing({
     selectedFunding,
   ]);
 
+  /*
+   * Newest and oldest now use publication dates rather than
+   * the date the admin originally created the opportunity.
+   */
   const sortedOpportunities = useMemo(() => {
     const result = [...filteredOpportunities];
 
     if (sortBy === "oldest") {
-      result.sort((a, b) => {
-        const dateA = a.created_at ? new Date(a.created_at).getTime() : 0;
-        const dateB = b.created_at ? new Date(b.created_at).getTime() : 0;
-
-        return dateA - dateB;
-      });
+      result.sort(
+        (a, b) => getPublicationTimestamp(a) - getPublicationTimestamp(b)
+      );
     } else if (sortBy === "deadline") {
       result.sort((a, b) => {
         const deadlineA = getDeadlineDate(a.deadline) ?? "9999-12-31";
@@ -545,12 +555,9 @@ export default function OpportunityListing({
         return deadlineA.localeCompare(deadlineB);
       });
     } else {
-      result.sort((a, b) => {
-        const dateA = a.created_at ? new Date(a.created_at).getTime() : 0;
-        const dateB = b.created_at ? new Date(b.created_at).getTime() : 0;
-
-        return dateB - dateA;
-      });
+      result.sort(
+        (a, b) => getPublicationTimestamp(b) - getPublicationTimestamp(a)
+      );
     }
 
     return result;
@@ -570,9 +577,6 @@ export default function OpportunityListing({
     );
   }, [sortedOpportunities, currentPage]);
 
-  /*
-   * Keep the requested page if it is valid.
-   */
   useEffect(() => {
     setCurrentPage((page) => {
       const correctedPage = Math.max(1, Math.min(page, totalPages));
@@ -891,7 +895,8 @@ export default function OpportunityListing({
               const categoryNames = normalizeArrayValue(opportunity.category);
               const studyLevels = normalizeArrayValue(opportunity.study_level);
               const fields = normalizeArrayValue(opportunity.field);
-              const addedDate = formatAddedDate(opportunity.created_at);
+
+              const publicationDate = formatPublicationDate(opportunity);
               const opportunityUrl = getOpportunityUrl(opportunity);
 
               return (
@@ -974,9 +979,9 @@ export default function OpportunityListing({
                     </div>
 
                     <div className="flex min-w-0 flex-1 flex-col p-4">
-                      {addedDate && (
+                      {publicationDate && (
                         <p className="mb-2 text-[11px] font-medium text-gray-400">
-                          Added {addedDate}
+                          Published {publicationDate}
                         </p>
                       )}
 
