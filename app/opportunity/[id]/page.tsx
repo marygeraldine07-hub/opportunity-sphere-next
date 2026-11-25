@@ -1,6 +1,6 @@
 
 import type { Metadata } from "next";
-import { connection } from "next/server";
+import { cacheLife, cacheTag } from "next/cache";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -176,7 +176,9 @@ function formatDate(value: string | null): string {
 }
 
 async function getTodayInNigeria(): Promise<string> {
-  await connection();
+  "use cache";
+  // Only the calendar day matters, so a short cache is accurate enough.
+  cacheLife({ stale: 300, revalidate: 900, expire: 3600 });
 
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Africa/Lagos",
@@ -299,11 +301,9 @@ function getAbsoluteImageUrl(
  * First, look up the URL as a slug. If no matching slug exists, check
  * whether the URL contains a UUID and look up the database ID.
  *
- * This function intentionally does not use persistent Next.js caching.
- * That prevents an old cached publication status from keeping an
- * unpublished opportunity accessible through its detail page.
+ * This is the raw, uncached query. Use getOpportunityBySlugOrId below.
  */
-async function getOpportunityBySlugOrId(
+async function fetchOpportunityBySlugOrId(
   id: string
 ): Promise<Opportunity | null> {
   const { data: bySlug, error: slugError } = await supabase
@@ -345,6 +345,63 @@ async function getOpportunityBySlugOrId(
   }
 
   return (byId as Opportunity | null) ?? null;
+}
+
+/**
+ * Cached lookup, shared by generateMetadata and the page, so the database is
+ * queried once instead of twice per visit.
+ *
+ * Cached entries are tagged so they can be cleared immediately when an
+ * opportunity is unpublished or edited (see revalidation note below):
+ *   - "opportunities" clears every cached opportunity
+ *   - "opportunity-<slug or id>" clears one opportunity
+ *
+ * Missing opportunities are cached only briefly, so a newly published
+ * listing appears quickly.
+ */
+async function getOpportunityBySlugOrId(
+  id: string
+): Promise<Opportunity | null> {
+  "use cache";
+
+  cacheTag("opportunities", `opportunity-${id}`);
+
+  const opportunity = await fetchOpportunityBySlugOrId(id);
+
+  if (opportunity) {
+    cacheTag(`opportunity-${opportunity.id}`);
+    cacheLife("hours");
+  } else {
+    cacheLife("minutes");
+  }
+
+  return opportunity;
+}
+
+/**
+ * Pre-builds the most recent opportunities at build time so they open from
+ * ready-made HTML. Other opportunities are built on first visit, then cached.
+ */
+export async function generateStaticParams() {
+  const { data, error } = await supabase
+    .from("Opportunities")
+    .select("slug")
+    .eq("publication_status", "published")
+    .not("slug", "is", null)
+    .order("created_at", { ascending: false })
+    .limit(100);
+
+  if (error) {
+    console.error("Error loading slugs for static params:", error.message);
+  }
+
+  const params = (data ?? [])
+    .map((row) => row.slug as string | null)
+    .filter((slug): slug is string => Boolean(slug))
+    .map((slug) => ({ id: slug }));
+
+  // Cache Components needs at least one static param at build time.
+  return params.length > 0 ? params : [{ id: "placeholder" }];
 }
 
 export async function generateMetadata({
@@ -456,11 +513,15 @@ function getRelatedScore(
 
 /**
  * Fetch only published opportunities for the related-opportunities section.
- * This query also avoids persistent caching so changes in publication
- * status are reflected without waiting for a cached result to expire.
+ * Cached for a few minutes and cleared by the "opportunities" tag whenever an
+ * opportunity is published, edited or unpublished.
  */
 async function getRecentRelatedOpportunityRecords():
   Promise<RelatedOpportunityRecord[]> {
+  "use cache";
+  cacheLife("minutes");
+  cacheTag("opportunities");
+
   const columns =
     "id, title, organization, category, country, study_level, field, funding, deadline, image_url, slug";
 
