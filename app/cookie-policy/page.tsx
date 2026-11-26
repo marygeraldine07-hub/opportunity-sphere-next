@@ -12,7 +12,7 @@ export const metadata: Metadata = {
 };
 
 export default function CookiePolicyPage() {
-  const lastUpdated = "October 30, 2026";
+  const lastUpdated = "November 26, 2026";
 
   return (
     <main className="min-h-screen bg-gray-50 px-5 py-12 sm:py-16">
@@ -87,7 +87,8 @@ export default function CookiePolicyPage() {
               </li>
 
               <li>
-                <strong>Advertising:</strong> Cookies or similar technologies
+                <strong>Advertising:</strong> If advertising services are
+                introduced in the future, cookies or similar technologies
                 may be used by advertising providers to deliver, measure,
                 personalise, and improve advertisements, subject to
                 applicable settings and consent requirements.
@@ -124,22 +125,27 @@ export default function CookiePolicyPage() {
             </h2>
 
             <p>
-              Opportunity Sphere currently uses Monetag as its third-party
-              advertising provider to display advertisements and support the
-              operation and maintenance of our website.
+              Opportunity Sphere is not currently using Monetag as an
+              advertising provider. We may consider introducing Google
+              AdSense in the future to display advertisements and help
+              support the operation, maintenance, and development of our
+              website. Any advertising service will only be introduced
+              following consideration of its requirements and applicable
+              privacy and consent obligations.
             </p>
 
             <p className="mt-3">
-              Monetag and its advertising partners may use cookies, web
-              beacons, scripts, device identifiers, IP addresses, and similar
-              technologies in connection with advertisements displayed on
-              our website.
+              If Google AdSense or another advertising service is introduced,
+              the provider and its advertising partners may use cookies,
+              web beacons, scripts, device identifiers, IP addresses, and
+              similar technologies in connection with advertisements
+              displayed on our website.
             </p>
 
             <p className="mt-3">
-              Depending on advertising settings, visitor location, and
-              applicable consent requirements, these technologies may be used
-              for purposes such as:
+              Depending on the advertising service, visitor location,
+              advertising settings, and applicable consent requirements,
+              these technologies may be used for purposes such as:
             </p>
 
             <ul className="mt-3 list-disc space-y-2 pl-6">
@@ -152,23 +158,32 @@ export default function CookiePolicyPage() {
             </ul>
 
             <p className="mt-3">
-              Information collected through these technologies may include
-              technical details about your browser, device, IP address, pages
-              visited, and interactions with advertisements.
+              Information collected through advertising technologies may
+              include technical details about your browser, device, IP
+              address, pages visited, and interactions with advertisements.
+              The exact information collected will depend on the advertising
+              services enabled and their configurations.
             </p>
 
             <p className="mt-3">
-              Monetag and its advertising partners may process information in
-              accordance with their own privacy policies and applicable terms.
+              If Google AdSense is introduced, Google and its advertising
+              partners may process information in accordance with Google's
+              applicable privacy policies, advertising settings, and terms.
               Opportunity Sphere does not control all data collection and
-              processing activities carried out by these independent
+              processing activities carried out by independent third-party
               providers.
             </p>
 
             <p className="mt-3">
               Visitors are encouraged to review the privacy policies and
-              privacy controls provided by the relevant advertising services
+              privacy controls provided by relevant third-party services
               to understand how their information is handled.
+            </p>
+
+            <p className="mt-3">
+              This policy will be updated if we introduce advertising
+              services or make significant changes to the technologies
+              used on our website.
             </p>
           </section>
 
