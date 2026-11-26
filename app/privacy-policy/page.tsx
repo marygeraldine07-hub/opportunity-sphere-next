@@ -268,8 +268,8 @@ export default function PrivacyPolicyPage() {
             </h2>
 
             <p>
-              Opportunity Sphere currently uses third-party advertising
-              services, including Monetag, to display advertisements and
+              Opportunity Sphere may use third-party advertising services,
+              such as Google AdSense, to display advertisements and help
               support the operation and maintenance of our website.
             </p>
 
@@ -296,7 +296,33 @@ export default function PrivacyPolicyPage() {
             </p>
 
             <p className="mt-3">
-              Monetag and other advertising providers operate under
+              Google, as a third-party vendor, may use cookies to serve
+              advertisements based on your previous visits to this website
+              or other websites. You can manage personalised advertising
+              through{" "}
+              <a
+                href="https://adssettings.google.com"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-medium text-blue-700 underline underline-offset-4 hover:text-blue-900"
+              >
+                Google Ads Settings
+              </a>
+              , and you can learn more about how Google uses information
+              from sites that use its services in{" "}
+              <a
+                href="https://policies.google.com/technologies/ads"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-medium text-blue-700 underline underline-offset-4 hover:text-blue-900"
+              >
+                Google&apos;s advertising policies
+              </a>
+              .
+            </p>
+
+            <p className="mt-3">
+              Google and other advertising providers operate under
               their own privacy policies and terms. Opportunity Sphere
               does not control all information collection and processing
               carried out by these independent providers.
