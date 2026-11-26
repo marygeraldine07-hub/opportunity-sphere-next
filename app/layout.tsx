@@ -1,3 +1,4 @@
+
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { Analytics } from "@vercel/analytics/next";
@@ -15,15 +16,10 @@ export const metadata: Metadata = {
   description:
     "Discover scholarships, jobs, internships, grants, fellowships, conferences, and research opportunities. Explore local and international opportunities for your academic and professional growth.",
 
-  alternates: {
-    canonical: "/",
-  },
-
   openGraph: {
     title: "Opportunity Sphere | Scholarships, Jobs, Grants & More",
     description:
       "Explore scholarships, jobs, grants, fellowships, internships, and research opportunities on Opportunity Sphere.",
-    url: "https://www.opportunitysphere.com/",
     siteName: "Opportunity Sphere",
     type: "website",
   },
