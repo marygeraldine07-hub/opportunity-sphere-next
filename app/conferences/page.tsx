@@ -1,7 +1,17 @@
 
+import type { Metadata } from "next";
 import { Suspense } from "react";
 import OpportunityListing from "@/app/components/OpportunityListing";
 import { getPublishedOpportunities } from "@/lib/opportunities-server";
+
+export const metadata: Metadata = {
+  title: "Conferences | International Academic and Professional Conferences",
+  description:
+    "Discover upcoming international conferences, academic events, research conferences, professional meetings, and funded conference participation opportunities.",
+  alternates: {
+    canonical: "/conferences",
+  },
+};
 
 async function ConferencesContent() {
   const opportunities = await getPublishedOpportunities();

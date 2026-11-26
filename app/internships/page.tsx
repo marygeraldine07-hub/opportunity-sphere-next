@@ -1,7 +1,17 @@
 
+import type { Metadata } from "next";
 import { Suspense } from "react";
 import OpportunityListing from "@/app/components/OpportunityListing";
 import { getPublishedOpportunities } from "@/lib/opportunities-server";
+
+export const metadata: Metadata = {
+  title: "Internships | International and Graduate Internship Opportunities",
+  description:
+    "Explore paid and fully funded internships, graduate internship programmes, research placements, and international internship opportunities for students and recent graduates.",
+  alternates: {
+    canonical: "/internships",
+  },
+};
 
 async function InternshipsContent() {
   const opportunities = await getPublishedOpportunities();

@@ -1,7 +1,17 @@
 
+import type { Metadata } from "next";
 import { Suspense } from "react";
 import OpportunityListing from "@/app/components/OpportunityListing";
 import { getPublishedOpportunities } from "@/lib/opportunities-server";
+
+export const metadata: Metadata = {
+  title: "PhD & Research Opportunities | Doctoral Scholarships and Research Funding",
+  description:
+    "Find PhD scholarships, doctoral positions, funded research programmes, postdoctoral opportunities, and research grants at universities and institutions worldwide.",
+  alternates: {
+    canonical: "/phd-research",
+  },
+};
 
 async function PhDResearchContent() {
   const opportunities = await getPublishedOpportunities();

@@ -1,7 +1,17 @@
 
+import type { Metadata } from "next";
 import { Suspense } from "react";
 import OpportunityListing from "@/app/components/OpportunityListing";
 import { getPublishedOpportunities } from "@/lib/opportunities-server";
+
+export const metadata: Metadata = {
+  title: "Scholarships | Fully Funded Scholarships Worldwide",
+  description:
+    "Find fully funded and partially funded scholarships for undergraduate, master's, PhD, and postgraduate study. Explore local and international scholarship opportunities.",
+  alternates: {
+    canonical: "/scholarships",
+  },
+};
 
 async function ScholarshipsContent() {
   const opportunities = await getPublishedOpportunities();

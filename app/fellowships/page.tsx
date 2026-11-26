@@ -1,7 +1,17 @@
 
+import type { Metadata } from "next";
 import { Suspense } from "react";
 import OpportunityListing from "@/app/components/OpportunityListing";
 import { getPublishedOpportunities } from "@/lib/opportunities-server";
+
+export const metadata: Metadata = {
+  title: "Fellowships | International Fellowship Opportunities",
+  description:
+    "Find international and local fellowship opportunities, including fully funded fellowships, research fellowships, professional development programmes, and leadership fellowships.",
+  alternates: {
+    canonical: "/fellowships",
+  },
+};
 
 async function FellowshipsContent() {
   const opportunities = await getPublishedOpportunities();

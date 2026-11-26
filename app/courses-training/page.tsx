@@ -1,7 +1,17 @@
 
+import type { Metadata } from "next";
 import { Suspense } from "react";
 import OpportunityListing from "@/app/components/OpportunityListing";
 import { getPublishedOpportunities } from "@/lib/opportunities-server";
+
+export const metadata: Metadata = {
+  title: "Courses & Training | Online Courses and Professional Development",
+  description:
+    "Explore free online courses, professional training programmes, skills development opportunities, certifications, and capacity-building programmes from institutions worldwide.",
+  alternates: {
+    canonical: "/courses-training",
+  },
+};
 
 async function CoursesTrainingContent() {
   const opportunities = await getPublishedOpportunities();

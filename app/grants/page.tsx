@@ -1,7 +1,17 @@
 
+import type { Metadata } from "next";
 import { Suspense } from "react";
 import OpportunityListing from "@/app/components/OpportunityListing";
 import { getPublishedOpportunities } from "@/lib/opportunities-server";
+
+export const metadata: Metadata = {
+  title: "Grants | Funding Opportunities for Individuals and Organisations",
+  description:
+    "Discover grants, research funding, project funding, development grants, and financial support opportunities for individuals, researchers, students, and organisations.",
+  alternates: {
+    canonical: "/grants",
+  },
+};
 
 async function GrantsContent() {
   const opportunities = await getPublishedOpportunities();
