@@ -1,3 +1,4 @@
+
 import { createClient } from "@supabase/supabase-js";
 import { unstable_cache } from "next/cache";
 import { Suspense } from "react";
@@ -56,12 +57,15 @@ const getCachedOpportunities = unstable_cache(
 
     const supabase = createClient(supabaseUrl, supabaseAnonKey);
 
+    const now = new Date().toISOString();
+
     const { data, error } = await supabase
       .from("Opportunities")
       .select(
         "id, title, organization, category, country, study_level, field, funding, deadline, application_link, image_url, featured, slug, created_at, publish_at, description, publication_status"
       )
       .eq("publication_status", "published")
+      .or(`publish_at.is.null,publish_at.lte.${now}`)
       .order("publish_at", {
         ascending: false,
         nullsFirst: false,
@@ -81,8 +85,7 @@ const getCachedOpportunities = unstable_cache(
   },
   ["all-opportunities-listing-v5"],
   {
-    // The cache is refreshed frequently so newly published scheduled records
-    // do not remain absent from the public listing for long.
+    // Refresh frequently so newly published scheduled records appear promptly.
     revalidate: 30,
     tags: ["opportunities"],
   }

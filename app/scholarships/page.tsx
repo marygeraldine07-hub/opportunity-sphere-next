@@ -1,6 +1,13 @@
-
 import OpportunityListing from "@/app/components/OpportunityListing";
+import { getPublishedOpportunities } from "@/lib/opportunities-server";
 
-export default function ScholarshipsPage() {
-  return <OpportunityListing category="scholarships" />;
+export default async function ScholarshipsPage() {
+  const opportunities = await getPublishedOpportunities();
+
+  return (
+    <OpportunityListing
+      category="scholarships"
+      initialOpportunities={opportunities}
+    />
+  );
 }
