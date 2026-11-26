@@ -1,7 +1,5 @@
-
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import Script from "next/script";
 import { Analytics } from "@vercel/analytics/next";
 import { GoogleAnalytics } from "@next/third-parties/google";
 import SiteHeader from "./components/SiteHeader";
@@ -19,17 +17,6 @@ export const metadata: Metadata = {
 
   alternates: {
     canonical: "/",
-  },
-
-  verification: {
-    other: {
-      "6a97888e-site-verification":
-        "0852cdf14c61823e92f3fc189b519bd0",
-    },
-  },
-
-  other: {
-    monetag: "9eda057b59a67dff61559a38eedf1cae",
   },
 
   openGraph: {
@@ -50,14 +37,6 @@ export default function RootLayout({
   return (
     <html lang="en" data-scroll-behavior="smooth">
       <head>
-        {/* Monetag Push Notifications - Zone 12127594 */}
-        <Script
-          id="monetag-push-12127594"
-          src="https://5gvci.com/act/files/tag.min.js?z=12127594"
-          data-cfasync="false"
-          strategy="afterInteractive"
-        />
-
         {/* Google AdSense */}
         <script
           async
@@ -67,22 +46,6 @@ export default function RootLayout({
       </head>
 
       <body className="flex min-h-screen flex-col">
-        {/* Monetag Vignette Banner - Zone 12123267 */}
-        <Script
-          id="monetag-vignette-12123267"
-          src="https://n6wxm.com/vignette.min.js"
-          data-zone="12123267"
-          strategy="afterInteractive"
-        />
-
-        {/* Monetag Additional Vignette Banner - Zone 12132570 */}
-        <Script
-          id="monetag-vignette-12132570"
-          src="https://n6wxm.com/vignette.min.js"
-          data-zone="12132570"
-          strategy="afterInteractive"
-        />
-
         <Suspense
           fallback={<div className="min-h-16" aria-hidden="true" />}
         >
