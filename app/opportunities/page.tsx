@@ -1,4 +1,3 @@
-
 import { createClient } from "@supabase/supabase-js";
 import { unstable_cache } from "next/cache";
 import { Suspense } from "react";
@@ -40,9 +39,7 @@ function shortenDescription(
   const lastSpace = shortened.lastIndexOf(" ");
 
   const readable =
-    lastSpace > 120
-      ? shortened.slice(0, lastSpace)
-      : shortened;
+    lastSpace > 120 ? shortened.slice(0, lastSpace) : shortened;
 
   return `${readable.trimEnd()}…`;
 }
@@ -50,18 +47,14 @@ function shortenDescription(
 const getCachedOpportunities = unstable_cache(
   async (): Promise<Opportunity[]> => {
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const supabaseAnonKey =
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
     if (!supabaseUrl || !supabaseAnonKey) {
       console.error("Supabase configuration is missing.");
       return [];
     }
 
-    const supabase = createClient(
-      supabaseUrl,
-      supabaseAnonKey
-    );
+    const supabase = createClient(supabaseUrl, supabaseAnonKey);
 
     const { data, error } = await supabase
       .from("Opportunities")
@@ -77,25 +70,20 @@ const getCachedOpportunities = unstable_cache(
       .limit(1000);
 
     if (error) {
-      console.error(
-        "Unable to load opportunities:",
-        error.message
-      );
+      console.error("Unable to load opportunities:", error.message);
       return [];
     }
 
-    return ((data ?? []) as OpportunityRow[]).map(
-      (opportunity) => ({
-        ...opportunity,
-        description: shortenDescription(
-          opportunity.description
-        ),
-      })
-    );
+    return ((data ?? []) as OpportunityRow[]).map((opportunity) => ({
+      ...opportunity,
+      description: shortenDescription(opportunity.description),
+    }));
   },
-  ["all-opportunities-listing-v4"],
+  ["all-opportunities-listing-v5"],
   {
-    revalidate: 60,
+    // The cache is refreshed frequently so newly published scheduled records
+    // do not remain absent from the public listing for long.
+    revalidate: 30,
     tags: ["opportunities"],
   }
 );
@@ -110,10 +98,7 @@ function OpportunitiesLoading() {
 
         <div className="mb-8 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {Array.from({ length: 4 }).map((_, index) => (
-            <div
-              key={index}
-              className="h-12 rounded-lg bg-gray-200"
-            />
+            <div key={index} className="h-12 rounded-lg bg-gray-200" />
           ))}
         </div>
 
@@ -143,10 +128,7 @@ async function OpportunitiesContent() {
   try {
     opportunities = await getCachedOpportunities();
   } catch (error) {
-    console.error(
-      "Unexpected error loading opportunities:",
-      error
-    );
+    console.error("Unexpected error loading opportunities:", error);
   }
 
   return (

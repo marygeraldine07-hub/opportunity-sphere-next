@@ -111,7 +111,14 @@ function formatDate(value: string | null): string {
   }).format(date);
 }
 
-function formatCreatedDate(value: string | null): string {
+
+function formatCreatedDate(
+  createdAt: string | null,
+  publishAt?: string | null
+): string {
+  // Scheduled opportunities display their actual publication date.
+  const value = publishAt || createdAt;
+
   if (!value) return "Date unavailable";
 
   const date = new Date(value);
@@ -124,6 +131,7 @@ function formatCreatedDate(value: string | null): string {
     timeZone: "UTC",
   }).format(date);
 }
+
 
 function isExpired(deadline: string | null): boolean {
   if (!deadline) return false;
@@ -140,6 +148,29 @@ function isExpired(deadline: string | null): boolean {
   if (Number.isNaN(date.getTime())) return false;
 
   return date.getTime() < Date.now();
+}
+
+/**
+ * Only published opportunities whose publication time has arrived
+ * may appear in public homepage sections or homepage search suggestions.
+ */
+function isPubliclyVisible(opportunity: Opportunity): boolean {
+  const record = opportunity as Opportunity & {
+    publication_status?: string | null;
+    publish_at?: string | null;
+  };
+
+  if (record.publication_status !== "published") {
+    return false;
+  }
+
+  if (!record.publish_at) {
+    return true;
+  }
+
+  const publishTimestamp = new Date(record.publish_at).getTime();
+
+  return Number.isFinite(publishTimestamp) && publishTimestamp <= Date.now();
 }
 
 function OpportunityCard({ opportunity }: { opportunity: Opportunity }) {
@@ -232,7 +263,12 @@ function OpportunityCard({ opportunity }: { opportunity: Opportunity }) {
               <div className="min-w-0">
                 <p className="text-[11px] text-slate-500 sm:text-xs">Date added</p>
                 <p className="mt-1 break-words text-xs font-semibold leading-5 text-slate-800 sm:text-sm">
-                  {formatCreatedDate(opportunity.created_at)}
+                  {formatCreatedDate(
+                    opportunity.created_at,
+                    (opportunity as Opportunity & {
+                      publish_at?: string | null;
+                    }).publish_at
+                  )}
                 </p>
               </div>
 
@@ -322,8 +358,9 @@ export default function HomeClient({
       const { data, error: fetchError } = await supabase
         .from("Opportunities")
         .select(
-          "id,title,organization,category,country,study_level,field,funding,deadline,application_link,image_url,featured,slug,created_at,description"
+          "id,title,organization,category,country,study_level,field,funding,deadline,application_link,image_url,featured,slug,created_at,publish_at,publication_status,description"
         )
+        .eq("publication_status", "published")
         .order("created_at", { ascending: false })
         .limit(1000);
 
@@ -339,7 +376,9 @@ export default function HomeClient({
       }
 
       setOpportunities(
-        ((data || []) as Opportunity[]).filter((item) => Boolean(item.title))
+        ((data || []) as Opportunity[]).filter(
+          (item) => Boolean(item.title) && isPubliclyVisible(item)
+        )
       );
     } catch (fetchError) {
       console.error("Unexpected error loading opportunities:", fetchError);
@@ -368,6 +407,8 @@ export default function HomeClient({
 
     return opportunities
       .filter((item) => {
+        if (!isPubliclyVisible(item)) return false;
+
         const searchable = normalizeSearchText(
           [
             item.title,
@@ -389,7 +430,10 @@ export default function HomeClient({
   }, [opportunities, normalizedSearch]);
 
   const currentOpportunities = useMemo(
-    () => opportunities.filter((item) => !isExpired(item.deadline)),
+    () =>
+      opportunities.filter(
+        (item) => isPubliclyVisible(item) && !isExpired(item.deadline)
+      ),
     [opportunities]
   );
 

@@ -247,6 +247,25 @@ function getPublicationDate(opportunity: Opportunity): string | null {
   return opportunity.publish_at || opportunity.created_at || null;
 }
 
+/**
+ * Public listings must never expose drafts, scheduled records, or
+ * published records whose publication timestamp is still in the future.
+ * A missing publish_at is allowed for immediately published legacy records.
+ */
+function isPubliclyVisible(opportunity: Opportunity): boolean {
+  if (opportunity.publication_status !== "published") {
+    return false;
+  }
+
+  if (!opportunity.publish_at) {
+    return true;
+  }
+
+  const publishTimestamp = new Date(opportunity.publish_at).getTime();
+
+  return Number.isFinite(publishTimestamp) && publishTimestamp <= Date.now();
+}
+
 function getPublicationTimestamp(opportunity: Opportunity): number {
   const publicationDate = getPublicationDate(opportunity);
 
@@ -341,9 +360,7 @@ export default function OpportunityListing({
   const restoringUrlRef = useRef(false);
 
   const [opportunities, setOpportunities] = useState<Opportunity[]>(
-    (initialOpportunities ?? []).filter(
-      (opportunity) => opportunity.publication_status === "published"
-    )
+    (initialOpportunities ?? []).filter(isPubliclyVisible)
   );
 
   const [loading, setLoading] = useState(
@@ -401,11 +418,7 @@ export default function OpportunityListing({
    */
   useEffect(() => {
     if (initialOpportunities !== undefined) {
-      setOpportunities(
-        initialOpportunities.filter(
-          (opportunity) => opportunity.publication_status === "published"
-        )
-      );
+      setOpportunities(initialOpportunities.filter(isPubliclyVisible));
 
       setLoading(false);
       setError("");
@@ -441,9 +454,7 @@ export default function OpportunityListing({
         setOpportunities([]);
       } else {
         setOpportunities(
-          ((data ?? []) as Opportunity[]).filter(
-            (opportunity) => opportunity.publication_status === "published"
-          )
+          ((data ?? []) as Opportunity[]).filter(isPubliclyVisible)
         );
       }
 
@@ -476,7 +487,7 @@ export default function OpportunityListing({
     const searchWords = normalizedSearch.split(/\s+/).filter(Boolean);
 
     return opportunities.filter((opportunity) => {
-      if (opportunity.publication_status !== "published") {
+      if (!isPubliclyVisible(opportunity)) {
         return false;
       }
 

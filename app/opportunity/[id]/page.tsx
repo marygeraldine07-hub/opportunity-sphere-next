@@ -194,41 +194,58 @@ async function getTodayInNigeria(): Promise<string> {
   return `${values.year}-${values.month}-${values.day}`;
 }
 
+
 function isOpportunityExpired(
   deadline: string | null,
   today: string
 ): boolean {
-  if (!deadline?.trim()) return false;
+  if (!deadline || !deadline.trim()) return false;
 
   const value = deadline.trim();
+
   let deadlineKey: string;
 
+  // Standard database DATE or ISO timestamp.
   if (/^\d{4}-\d{2}-\d{2}(?:$|T)/.test(value)) {
     deadlineKey = value.slice(0, 10);
   } else {
     const date = new Date(value);
 
-    if (Number.isNaN(date.getTime())) return false;
+    if (Number.isNaN(date.getTime())) {
+      // Do not silently classify unrecognised dates as active.
+      console.warn("Unrecognised opportunity deadline:", value);
+      return true;
+    }
 
     deadlineKey = new Intl.DateTimeFormat("en-CA", {
-      timeZone: "UTC",
+      timeZone: "Africa/Lagos",
       year: "numeric",
       month: "2-digit",
       day: "2-digit",
     }).format(date);
   }
 
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(deadlineKey)) return false;
+  const match = deadlineKey.match(
+    /^(\d{4})-(\d{2})-(\d{2})$/
+  );
 
-  const parsed = new Date(`${deadlineKey}T00:00:00.000Z`);
+  if (!match) return true;
+
+  const [, year, month, day] = match;
+
+  const parsed = new Date(
+    Date.UTC(Number(year), Number(month) - 1, Number(day))
+  );
 
   if (
     Number.isNaN(parsed.getTime()) ||
     parsed.toISOString().slice(0, 10) !== deadlineKey
   ) {
-    return false;
+    return true;
   }
 
+  // Deadline today remains eligible.
+  // Only deadlines before today are expired.
   return deadlineKey < today;
 }
 
@@ -516,9 +533,11 @@ function getRelatedScore(
  * Cached for a few minutes and cleared by the "opportunities" tag whenever an
  * opportunity is published, edited or unpublished.
  */
+
 async function getRecentRelatedOpportunityRecords():
   Promise<RelatedOpportunityRecord[]> {
   "use cache";
+
   cacheLife("minutes");
   cacheTag("opportunities");
 
@@ -530,7 +549,7 @@ async function getRecentRelatedOpportunityRecords():
     .select(columns)
     .eq("publication_status", "published")
     .order("created_at", { ascending: false })
-    .limit(30);
+    .limit(1000);
 
   if (error) {
     console.error(
@@ -543,6 +562,8 @@ async function getRecentRelatedOpportunityRecords():
   return (data ?? []) as RelatedOpportunityRecord[];
 }
 
+
+
 async function getRelatedOpportunities(
   current: Opportunity,
   today: string
@@ -550,18 +571,28 @@ async function getRelatedOpportunities(
   const records = await getRecentRelatedOpportunityRecords();
 
   return records
-    .filter(
-      (item) =>
-        String(item.id) !== String(current.id) &&
-        !isOpportunityExpired(item.deadline, today)
-    )
+    // Exclude the current opportunity.
+    .filter((item) => String(item.id) !== String(current.id))
+
+    // Exclude every opportunity whose deadline has passed.
+    .filter((item) => !isOpportunityExpired(item.deadline, today))
+
+    // Calculate relevance only for active opportunities.
     .map((item) => ({
       opportunity: item,
       score: getRelatedScore(current, item),
     }))
+
+    // Only retain opportunities with matching categories,
+    // fields of study or study levels.
     .filter((item) => item.score > 0)
+
+    // Show the most relevant opportunities first.
     .sort((a, b) => b.score - a.score)
+
+    // Display a maximum of four.
     .slice(0, 4)
+
     .map((item) => item.opportunity);
 }
 
