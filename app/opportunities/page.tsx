@@ -1,8 +1,18 @@
 
+import type { Metadata } from "next";
 import { createClient } from "@supabase/supabase-js";
 import { unstable_cache } from "next/cache";
 import { Suspense } from "react";
 import OpportunityListing from "@/app/components/OpportunityListing";
+
+export const metadata: Metadata = {
+  title: "All Opportunities | Scholarships, Jobs, Grants & More",
+  description:
+    "Explore scholarships, jobs, internships, grants, fellowships, conferences, courses, and research opportunities on Opportunity Sphere.",
+  alternates: {
+    canonical: "/opportunities",
+  },
+};
 
 type Opportunity = {
   id: string | number;
