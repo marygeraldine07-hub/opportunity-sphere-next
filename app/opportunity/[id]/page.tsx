@@ -621,68 +621,68 @@ async function RelatedOpportunitiesSection({
         </p>
       </div>
 
-      <div className="grid w-full min-w-0 grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid w-full min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-5">
         {relatedOpportunities.map((item) => {
           return (
             <article
               key={String(item.id)}
-              className="min-w-0 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm transition hover:-translate-y-1 hover:shadow-md"
+              className="h-[220px] min-w-0 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm transition hover:-translate-y-1 hover:shadow-md"
             >
               <Link
                 href={getOpportunityPath(item)}
-                className="block h-full min-w-0"
+                className="flex h-full min-w-0 flex-col"
               >
-                {item.image_url && (
-                  <div className="w-full min-w-0 bg-gray-100">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                <div className="h-20 w-full min-w-0 shrink-0 overflow-hidden bg-gray-100">
+                  {item.image_url && (
+                    /* eslint-disable-next-line @next/next/no-img-element */
                     <img
                       src={item.image_url}
                       alt={item.title}
                       loading="lazy"
-                      className="block h-40 w-full object-cover"
+                      className="block h-20 w-full object-cover"
                     />
-                  </div>
-                )}
+                  )}
+                </div>
 
-                <div className="min-w-0 break-words p-4 sm:p-5">
-                  <p className="mb-2 break-words text-xs font-semibold uppercase tracking-wide text-blue-700">
+                <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-2.5">
+                  <p className="mb-1 line-clamp-1 break-words text-[10px] font-semibold uppercase tracking-wide text-blue-700">
                     {formatList(item.category)}
                   </p>
 
-                  <h3 className="break-words text-lg font-bold leading-snug text-gray-900">
+                  <h3 className="line-clamp-2 min-h-[2.25rem] break-words text-sm font-bold leading-snug text-gray-900">
                     {item.title}
                   </h3>
 
                   {item.organization && (
-                    <p className="mt-2 break-words text-sm text-gray-600">
+                    <p className="mt-1 line-clamp-1 break-words text-[11px] text-gray-600">
                       {item.organization}
                     </p>
                   )}
 
-                  <div className="mt-4 space-y-2 break-words text-sm text-gray-600">
+                  <div className="mt-1.5 space-y-0.5 overflow-hidden break-words text-[11px] leading-4 text-gray-600">
                     {item.country && (
-                      <p>
+                      <p className="line-clamp-1">
                         <span className="font-semibold">Location:</span>{" "}
                         {item.country}
                       </p>
                     )}
 
                     {item.funding && (
-                      <p>
+                      <p className="line-clamp-1">
                         <span className="font-semibold">Funding:</span>{" "}
                         {item.funding}
                       </p>
                     )}
 
                     {item.deadline && (
-                      <p>
+                      <p className="line-clamp-1">
                         <span className="font-semibold">Deadline:</span>{" "}
                         {formatDate(item.deadline)}
                       </p>
                     )}
                   </div>
 
-                  <span className="mt-5 inline-block font-semibold text-blue-700">
+                  <span className="mt-auto pt-1 text-[11px] font-semibold text-blue-700">
                     View opportunity →
                   </span>
                 </div>
@@ -690,6 +690,128 @@ async function RelatedOpportunitiesSection({
             </article>
           );
         })}
+      </div>
+    </section>
+  );
+}
+
+
+async function getLatestOpportunities(
+  current: Opportunity,
+  today: string
+): Promise<RelatedOpportunityRecord[]> {
+  const records = await getRecentRelatedOpportunityRecords();
+
+  return records
+    .filter((item) => String(item.id) !== String(current.id))
+    .filter((item) => !isOpportunityExpired(item.deadline, today))
+    // Records are already ordered by created_at, newest first.
+    .slice(0, 8);
+}
+
+async function LatestOpportunitiesSection({
+  opportunitiesPromise,
+  variant = "default",
+}: {
+  opportunitiesPromise: Promise<RelatedOpportunityRecord[]>;
+  variant?: "default" | "sidebar";
+}) {
+  const latestOpportunities = await opportunitiesPromise;
+
+  if (latestOpportunities.length === 0) return null;
+
+  return (
+    <section
+      className={
+        variant === "sidebar"
+          ? "w-full min-w-0"
+          : "mt-10 w-full min-w-0 sm:mt-12"
+      }
+    >
+      <div className={variant === "sidebar" ? "mb-4" : "mb-6"}>
+        <h2 className={variant === "sidebar"
+          ? "break-words text-xl font-bold text-gray-900"
+          : "break-words text-2xl font-bold text-gray-900"
+        }>
+          Latest Opportunities
+        </h2>
+        {variant !== "sidebar" && (
+          <p className="mt-2 break-words text-justify text-base leading-7 text-gray-600 sm:text-[17px] sm:leading-8 lg:text-lg">
+            Discover the newest published opportunities. These listings are
+            currently open according to their stated deadlines.
+          </p>
+        )}
+      </div>
+
+      <div className={
+        variant === "sidebar"
+          ? "grid w-full min-w-0 grid-cols-1 gap-3"
+          : "grid w-full min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-5"
+      }>
+        {latestOpportunities.map((item) => (
+          <article
+            key={String(item.id)}
+            className={
+              variant === "sidebar"
+                ? "h-[210px] min-w-0 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm transition hover:-translate-y-1 hover:shadow-md"
+                : "h-[250px] min-w-0 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm transition hover:-translate-y-1 hover:shadow-md"
+            }
+          >
+            <Link
+              href={getOpportunityPath(item)}
+              className="flex h-full min-w-0 flex-col"
+            >
+              <div className="h-20 w-full min-w-0 shrink-0 overflow-hidden bg-gray-100">
+                {item.image_url && (
+                  /* eslint-disable-next-line @next/next/no-img-element */
+                  <img
+                    src={item.image_url}
+                    alt={item.title}
+                    loading="lazy"
+                    className="block h-20 w-full object-cover"
+                  />
+                )}
+              </div>
+
+              <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-2.5">
+                <p className="mb-1 line-clamp-1 break-words text-[10px] font-semibold uppercase tracking-wide text-blue-700">
+                  {formatList(item.category)}
+                </p>
+                <h3 className="line-clamp-2 min-h-[2.25rem] break-words text-sm font-bold leading-snug text-gray-900">
+                  {item.title}
+                </h3>
+                {item.organization && (
+                  <p className="mt-1 line-clamp-1 break-words text-[11px] text-gray-600">
+                    {item.organization}
+                  </p>
+                )}
+                <div className="mt-1.5 space-y-0.5 overflow-hidden break-words text-[11px] leading-4 text-gray-600">
+                  {item.country && (
+                    <p className="line-clamp-1">
+                      <span className="font-semibold">Location:</span>{" "}
+                      {item.country}
+                    </p>
+                  )}
+                  {item.funding && (
+                    <p className="line-clamp-1">
+                      <span className="font-semibold">Funding:</span>{" "}
+                      {item.funding}
+                    </p>
+                  )}
+                  {item.deadline && (
+                    <p className="line-clamp-1">
+                      <span className="font-semibold">Deadline:</span>{" "}
+                      {formatDate(item.deadline)}
+                    </p>
+                  )}
+                </div>
+                <span className="mt-auto pt-1 text-[11px] font-semibold text-blue-700">
+                  View opportunity →
+                </span>
+              </div>
+            </Link>
+          </article>
+        ))}
       </div>
     </section>
   );
@@ -718,6 +840,8 @@ async function OpportunityDetailsContent({ params }: PageProps) {
 
   const relatedOpportunitiesPromise =
     getRelatedOpportunities(opportunity, today);
+  const latestOpportunitiesPromise =
+    getLatestOpportunities(opportunity, today);
 
   const markdownComponents = {
     a: ({
@@ -766,7 +890,7 @@ async function OpportunityDetailsContent({ params }: PageProps) {
         </div>
       </header>
 
-      <div className="mx-auto w-full max-w-7xl min-w-0 px-4 py-6 sm:px-6 sm:py-10 lg:px-8">
+      <div className="mx-auto w-full max-w-none min-w-0 px-4 py-6 sm:px-6 sm:py-10 lg:px-10 2xl:px-14">
         <nav
           aria-label="Breadcrumb"
           className="mb-6 min-w-0 break-words text-sm leading-6 text-gray-500"
@@ -784,8 +908,9 @@ async function OpportunityDetailsContent({ params }: PageProps) {
           </span>
         </nav>
 
-        <div className="grid w-full min-w-0 grid-cols-1 items-start gap-6 sm:gap-7 lg:grid-cols-12">
-          <article className="w-full min-w-0 lg:col-span-8">
+        <div className="grid w-full min-w-0 grid-cols-1 items-start gap-8 lg:grid-cols-[minmax(0,1fr)_320px] 2xl:grid-cols-[minmax(0,1fr)_360px]">
+          <div className="w-full min-w-0">
+          <article className="w-full min-w-0">
             <div className="w-full min-w-0 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-7 lg:p-9">
               {expired && (
                 <div
@@ -873,7 +998,7 @@ async function OpportunityDetailsContent({ params }: PageProps) {
                   <img
                     src={opportunity.image_url}
                     alt={opportunity.title}
-                    className="block max-h-96 w-full rounded-xl object-cover"
+                    className="block h-auto max-h-none w-full rounded-xl object-contain"
                   />
                 </div>
               )}
@@ -937,61 +1062,15 @@ async function OpportunityDetailsContent({ params }: PageProps) {
                 )}
             </div>
           </article>
+          </div>
 
-          <aside className="w-full min-w-0 space-y-5 lg:col-span-4">
-            <div className="lg:sticky lg:top-6">
-              <div className="w-full min-w-0 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
-                <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-blue-700">
-                  Opportunity updates
-                </p>
-
-                <h2 className="break-words text-xl font-bold leading-snug text-gray-900">
-                  Never Miss an Opportunity
-                </h2>
-
-                <p className="mt-2 text-justify text-sm leading-6 text-gray-600">
-                  Get scholarships, jobs, fellowships and grants delivered
-                  to your inbox.
-                </p>
-
-                <div className="mt-4 min-w-0">
-                  <SubscribeForm variant="compact" />
-                </div>
-
-                <p className="mt-3 text-justify text-xs leading-5 text-gray-500">
-                  Subscribe for updates about new opportunities published
-                  on Opportunity Sphere.
-                </p>
-              </div>
-            </div>
-
-            <div className="w-full min-w-0 rounded-2xl border border-gray-200 bg-white p-5">
-              <h2 className="break-words font-bold text-gray-900">
-                Before You Apply
-              </h2>
-
-              <ul className="mt-4 space-y-3 text-sm leading-6 text-gray-600">
-                {[
-                  "Confirm that you meet the eligibility criteria.",
-                  "Prepare all required documents.",
-                  "Check the official application deadline.",
-                  "Submit your application through the official website.",
-                ].map((item) => (
-                  <li
-                    key={item}
-                    className="flex min-w-0 items-start gap-2"
-                  >
-                    <span className="shrink-0 font-bold text-green-700">
-                      ✓
-                    </span>
-
-                    <span className="min-w-0 break-words text-justify">
-                      {item}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </div>
+          <aside className="hidden min-w-0 lg:sticky lg:top-6 lg:block">
+            <Suspense fallback={null}>
+              <LatestOpportunitiesSection
+                opportunitiesPromise={latestOpportunitiesPromise}
+                variant="sidebar"
+              />
+            </Suspense>
           </aside>
         </div>
 
@@ -1000,6 +1079,14 @@ async function OpportunityDetailsContent({ params }: PageProps) {
             opportunitiesPromise={relatedOpportunitiesPromise}
           />
         </Suspense>
+
+        <div className="lg:hidden">
+          <Suspense fallback={null}>
+            <LatestOpportunitiesSection
+              opportunitiesPromise={latestOpportunitiesPromise}
+            />
+          </Suspense>
+        </div>
 
         <section
           aria-labelledby="bottom-subscribe-heading"
@@ -1075,25 +1162,18 @@ function OpportunityLoadingFallback() {
       aria-live="polite"
       className="min-h-screen w-full bg-gray-50 px-4 py-10"
     >
-      <div className="mx-auto max-w-7xl animate-pulse">
+      <div className="mx-auto w-full max-w-none animate-pulse px-4 sm:px-6 lg:px-10 2xl:px-14">
         <div className="mb-8 h-5 w-48 rounded bg-gray-200" />
 
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          <div className="space-y-5 rounded-2xl border border-gray-200 bg-white p-6 lg:col-span-8">
-            <div className="h-4 w-32 rounded bg-gray-200" />
-            <div className="h-9 w-4/5 rounded bg-gray-200" />
-            <div className="h-4 w-2/5 rounded bg-gray-200" />
-            <div className="h-36 rounded-xl bg-gray-100" />
-            <div className="h-5 w-48 rounded bg-gray-200" />
-            <div className="h-4 w-full rounded bg-gray-100" />
-            <div className="h-4 w-full rounded bg-gray-100" />
-            <div className="h-4 w-3/4 rounded bg-gray-100" />
-          </div>
-
-          <div className="space-y-5 lg:col-span-4">
-            <div className="h-52 rounded-2xl border border-gray-200 bg-white" />
-            <div className="h-44 rounded-2xl border border-gray-200 bg-white" />
-          </div>
+        <div className="w-full space-y-5 rounded-2xl border border-gray-200 bg-white p-4 sm:p-7 lg:p-10">
+          <div className="h-4 w-32 rounded bg-gray-200" />
+          <div className="h-9 w-4/5 rounded bg-gray-200" />
+          <div className="h-4 w-2/5 rounded bg-gray-200" />
+          <div className="h-48 rounded-xl bg-gray-100" />
+          <div className="h-5 w-48 rounded bg-gray-200" />
+          <div className="h-4 w-full rounded bg-gray-100" />
+          <div className="h-4 w-full rounded bg-gray-100" />
+          <div className="h-4 w-3/4 rounded bg-gray-100" />
         </div>
       </div>
     </main>
