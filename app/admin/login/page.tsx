@@ -1,9 +1,9 @@
+
 "use client";
 
 import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { supabase } from "@/lib/supabase";
 
 export default function AdminLogin() {
   const router = useRouter();
@@ -20,22 +20,31 @@ export default function AdminLogin() {
     setErrorMessage("");
 
     try {
-      const { data, error } = await supabase.auth.signInWithPassword({
-        email: email.trim(),
-        password,
+      const response = await fetch("/api/admin/login", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        credentials: "same-origin",
+        body: JSON.stringify({
+          email: email.trim(),
+          password,
+        }),
       });
 
-      if (error) {
-        setErrorMessage(error.message);
+      const result = await response.json();
+
+      if (!response.ok || !result.success) {
+        setErrorMessage(
+          result.error ||
+            "Invalid email or password. Please try again."
+        );
         return;
       }
 
-      if (data.user) {
-        router.replace("/admin");
-        router.refresh();
-      } else {
-        setErrorMessage("Login could not be completed. Please try again.");
-      }
+      setPassword("");
+      router.replace("/admin");
+      router.refresh();
     } catch {
       setErrorMessage("Something went wrong. Please try again.");
     } finally {

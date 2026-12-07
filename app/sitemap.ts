@@ -1,6 +1,7 @@
 
 import type { MetadataRoute } from "next";
-import { supabase } from "@/lib/supabase";
+import { connection } from "next/server";
+import { sql } from "@/lib/neon";
 
 const baseUrl = "https://www.opportunitysphere.com";
 
@@ -44,6 +45,13 @@ const categoryRoutes: Record<string, string> = {
   "phd and research": "phd-research",
 };
 
+type SitemapOpportunity = {
+  slug: string | null;
+  created_at: string | Date | null;
+  publish_at: string | Date | null;
+  category: string | string[] | null;
+};
+
 function getCategoryRoute(category: unknown): string | null {
   const value = Array.isArray(category) ? category[0] : category;
 
@@ -64,7 +72,26 @@ function getCategoryRoute(category: unknown): string | null {
   return categoryRoutes[normalized] ?? "opportunities";
 }
 
+function toValidDate(
+  value: string | Date | null
+): Date | undefined {
+  if (!value) {
+    return undefined;
+  }
+
+  const date = value instanceof Date ? value : new Date(value);
+
+  if (Number.isNaN(date.getTime())) {
+    return undefined;
+  }
+
+  return date;
+}
+
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+  // Wait for an incoming request before querying Neon.
+  await connection();
+
   const generatedAt = new Date();
 
   const pages: MetadataRoute.Sitemap = staticPages.map(
@@ -76,43 +103,62 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     })
   );
 
-  const { data, error } = await supabase
-    .from("Opportunities")
-    .select("slug, created_at, category")
-    .not("slug", "is", null)
-    .order("created_at", { ascending: false });
+  try {
+    const data = await sql`
+      SELECT
+        slug,
+        created_at,
+        publish_at,
+        category
+      FROM "Opportunities"
+      WHERE slug IS NOT NULL
+        AND slug <> ''
+        AND publication_status = 'published'
+        AND (
+          publish_at IS NULL
+          OR publish_at <= NOW()
+        )
+      ORDER BY
+        COALESCE(publish_at, created_at) DESC
+    `;
 
-  if (error) {
-    console.error("Sitemap: unable to fetch opportunities", error);
+    const opportunities = data as SitemapOpportunity[];
+
+    const opportunityPages: MetadataRoute.Sitemap =
+      opportunities.flatMap((opportunity) => {
+        if (!opportunity.slug) {
+          return [];
+        }
+
+        const category = getCategoryRoute(opportunity.category);
+
+        if (!category) {
+          return [];
+        }
+
+        const lastModified =
+          toValidDate(opportunity.publish_at) ??
+          toValidDate(opportunity.created_at);
+
+        return [
+          {
+            url: `${baseUrl}/${category}/${encodeURIComponent(
+              opportunity.slug
+            )}`,
+            ...(lastModified ? { lastModified } : {}),
+            changeFrequency: "weekly",
+            priority: 0.8,
+          },
+        ];
+      });
+
+    return [...pages, ...opportunityPages];
+  } catch (error) {
+    console.error(
+      "Sitemap: unable to fetch opportunities from Neon",
+      error
+    );
+
     return pages;
   }
-
-  const opportunityPages: MetadataRoute.Sitemap = (data ?? []).flatMap(
-    (opportunity): MetadataRoute.Sitemap => {
-      if (!opportunity.slug) {
-        return [];
-      }
-
-      const category = getCategoryRoute(opportunity.category);
-
-      if (!category) {
-        return [];
-      }
-
-      return [
-        {
-          url: `${baseUrl}/${category}/${encodeURIComponent(
-            opportunity.slug
-          )}`,
-          lastModified: opportunity.created_at
-            ? new Date(opportunity.created_at)
-            : undefined,
-          changeFrequency: "weekly",
-          priority: 0.8,
-        },
-      ];
-    }
-  );
-
-  return [...pages, ...opportunityPages];
 }

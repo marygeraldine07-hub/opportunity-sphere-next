@@ -2,7 +2,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import OpportunityListing from "@/app/components/OpportunityListing";
-import { getPublishedOpportunities } from "@/lib/opportunities-server";
 
 export const metadata: Metadata = {
   title: "PhD & Research Opportunities | Doctoral Scholarships and Research Funding",
@@ -13,15 +12,8 @@ export const metadata: Metadata = {
   },
 };
 
-async function PhDResearchContent() {
-  const opportunities = await getPublishedOpportunities();
-
-  return (
-    <OpportunityListing
-      category="phd-research"
-      initialOpportunities={opportunities}
-    />
-  );
+function PhDResearchContent() {
+  return <OpportunityListing category="phd-research" />;
 }
 
 export default function PhDResearchPage() {

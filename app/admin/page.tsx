@@ -1,4 +1,4 @@
-
+﻿
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -20,11 +20,6 @@ const categories = [
 ];
 
 const PAGE_SIZE = 25;
-
-// Only columns needed by the dashboard table.
-// Large fields such as description and application_link are not downloaded.
-const DASHBOARD_COLUMNS =
-  "id,title,organization,category,country,study_level,funding,deadline,image_url,featured,created_at,slug";
 
 type Opportunity = {
   id: string | number;
@@ -199,28 +194,29 @@ export default function AdminDashboard() {
     setErrorMessage("");
 
     try {
-      // Read the existing session locally first.
-      // Supabase Row Level Security must still protect the database.
-      const {
-        data: { session },
-        error: authError,
-      } = await supabase.auth.getSession();
+      // The HTTP-only admin session cookie is sent automatically.
+      const response = await fetch("/api/admin/opportunities", {
+        method: "GET",
+        credentials: "same-origin",
+        cache: "no-store",
+      });
 
-      if (authError) throw authError;
+      const result = await response.json();
 
-      if (!session?.user) {
+      if (response.status === 401) {
         router.replace("/admin/login");
         return;
       }
 
-      const { data, error } = await supabase
-        .from("Opportunities")
-        .select(DASHBOARD_COLUMNS)
-        .order("created_at", { ascending: false });
+      if (!response.ok) {
+        throw new Error(
+          typeof result?.error === "string"
+            ? result.error
+            : "Unable to retrieve opportunities."
+        );
+      }
 
-      if (error) throw error;
-
-      setOpportunities((data ?? []) as Opportunity[]);
+      setOpportunities((result.opportunities ?? []) as Opportunity[]);
       setCurrentPage(1);
     } catch (error: unknown) {
       console.error("Error loading admin dashboard:", error);
@@ -235,15 +231,21 @@ export default function AdminDashboard() {
   }, [fetchOpportunities]);
 
   const handleLogout = async () => {
-    const { error } = await supabase.auth.signOut();
+    try {
+      const response = await fetch("/api/admin/logout", {
+        method: "POST",
+        credentials: "same-origin",
+      });
 
-    if (error) {
-      alert(`Could not sign out: ${error.message}`);
-      return;
+      if (!response.ok) {
+        throw new Error("Could not sign out. Please try again.");
+      }
+
+      router.replace("/admin/login");
+      router.refresh();
+    } catch (error: unknown) {
+      alert(getErrorMessage(error));
     }
-
-    router.replace("/admin/login");
-    router.refresh();
   };
 
   // Send ALL opportunities that have not expired.
@@ -341,6 +343,7 @@ export default function AdminDashboard() {
     }
   };
 
+
   const handleDelete = async (id: string | number) => {
     const confirmed = window.confirm(
       "Are you sure you want to delete this opportunity? This action cannot be undone."
@@ -351,12 +354,29 @@ export default function AdminDashboard() {
     setDeletingId(id);
 
     try {
-      const { error } = await supabase
-        .from("Opportunities")
-        .delete()
-        .eq("id", id);
+      const response = await fetch(
+        `/api/admin/opportunities/${encodeURIComponent(String(id))}`,
+        {
+          method: "DELETE",
+          credentials: "same-origin",
+          cache: "no-store",
+        }
+      );
 
-      if (error) throw error;
+      const result = await response.json();
+
+      if (response.status === 401) {
+        router.replace("/admin/login");
+        return;
+      }
+
+      if (!response.ok) {
+        throw new Error(
+          typeof result?.error === "string"
+            ? result.error
+            : "Unable to delete this opportunity."
+        );
+      }
 
       setOpportunities((current) =>
         current.filter((opportunity) => opportunity.id !== id)
@@ -371,18 +391,41 @@ export default function AdminDashboard() {
     }
   };
 
+
+
   const toggleFeatured = async (opportunity: Opportunity) => {
     const newFeaturedValue = !opportunity.featured;
 
     setUpdatingFeaturedId(opportunity.id);
 
     try {
-      const { error } = await supabase
-        .from("Opportunities")
-        .update({ featured: newFeaturedValue })
-        .eq("id", opportunity.id);
+      const response = await fetch(
+        `/api/admin/opportunities/${encodeURIComponent(String(opportunity.id))}`,
+        {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          credentials: "same-origin",
+          body: JSON.stringify({ featured: newFeaturedValue }),
+          cache: "no-store",
+        }
+      );
 
-      if (error) throw error;
+      const result = await response.json();
+
+      if (response.status === 401) {
+        router.replace("/admin/login");
+        return;
+      }
+
+      if (!response.ok) {
+        throw new Error(
+          typeof result?.error === "string"
+            ? result.error
+            : "Unable to update the featured status."
+        );
+      }
 
       setOpportunities((current) =>
         current.map((item) =>
@@ -568,7 +611,7 @@ export default function AdminDashboard() {
               onClick={showHotlinkedOnly}
               className="rounded-lg border border-orange-200 bg-orange-50 px-4 py-2.5 text-sm font-semibold text-orange-800 hover:bg-orange-100"
             >
-              Hotlinked Images ({loading ? "…" : hotlinkedCount})
+              Hotlinked Images ({loading ? "â€¦" : hotlinkedCount})
             </button>
 
             <button
@@ -617,7 +660,7 @@ export default function AdminDashboard() {
                   {statistic.label}
                 </p>
                 <p className="mt-3 text-3xl font-extrabold tracking-tight">
-                  {loading ? "—" : statistic.value}
+                  {loading ? "â€”" : statistic.value}
                 </p>
               </div>
             ))}
@@ -631,7 +674,7 @@ export default function AdminDashboard() {
                 Hotlinked Images
               </p>
               <p className="mt-3 text-3xl font-extrabold tracking-tight text-orange-900">
-                {loading ? "—" : hotlinkedCount}
+                {loading ? "â€”" : hotlinkedCount}
               </p>
               <p className="mt-2 text-xs text-orange-800">
                 Click to review only these images
@@ -652,7 +695,7 @@ export default function AdminDashboard() {
 
               <p className="mt-1 text-sm text-slate-600">
                 Showing {filteredOpportunities.length === 0 ? 0 : (safeCurrentPage - 1) * PAGE_SIZE + 1}
-                {"–"}
+                {"â€“"}
                 {Math.min(safeCurrentPage * PAGE_SIZE, filteredOpportunities.length)}
                 {" of "}
                 {filteredOpportunities.length} matching opportunities
@@ -922,8 +965,8 @@ export default function AdminDashboard() {
                                 {updatingFeaturedId === opportunity.id
                                   ? "Updating..."
                                   : opportunity.featured
-                                    ? "★ Featured"
-                                    : "☆ Feature"}
+                                    ? "â˜… Featured"
+                                    : "â˜† Feature"}
                               </button>
                             </td>
 

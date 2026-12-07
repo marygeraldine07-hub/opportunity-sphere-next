@@ -2,7 +2,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import OpportunityListing from "@/app/components/OpportunityListing";
-import { getPublishedOpportunities } from "@/lib/opportunities-server";
 
 export const metadata: Metadata = {
   title: "Jobs | Latest Job Opportunities Worldwide",
@@ -13,15 +12,8 @@ export const metadata: Metadata = {
   },
 };
 
-async function JobsContent() {
-  const opportunities = await getPublishedOpportunities();
-
-  return (
-    <OpportunityListing
-      category="jobs"
-      initialOpportunities={opportunities}
-    />
-  );
+function JobsContent() {
+  return <OpportunityListing category="jobs" />;
 }
 
 export default function JobsPage() {

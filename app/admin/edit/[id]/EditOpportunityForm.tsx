@@ -1,5 +1,6 @@
-
 "use client";
+
+import { supabase } from "@/lib/supabase";
 
 import {
   useCallback,
@@ -10,7 +11,6 @@ import {
   type FormEvent,
 } from "react";
 import { useRouter } from "next/navigation";
-import { supabase } from "@/lib/supabase";
 
 const categories = [
   "Scholarship",
@@ -403,34 +403,41 @@ export default function EditOpportunityForm({
           throw new Error("The opportunity ID is missing from the URL.");
         }
 
-        const {
-          data: { user },
-          error: authError,
-        } = await supabase.auth.getUser();
+        const sessionResponse = await fetch("/api/admin/session", {
+          method: "GET",
+          credentials: "same-origin",
+          cache: "no-store",
+        });
 
-        if (authError) {
-          throw authError;
-        }
+        const sessionResult = await sessionResponse.json();
 
-        if (!user) {
+        if (!sessionResponse.ok || !sessionResult.authenticated) {
           router.replace("/admin/login");
           return;
         }
 
-        const { data, error } = await supabase
-          .from("Opportunities")
-          .select("*")
-          .eq("id", id)
-          .single();
+        const response = await fetch(
+          `/api/admin/opportunities/${encodeURIComponent(id)}`,
+          {
+            method: "GET",
+            credentials: "same-origin",
+            cache: "no-store",
+          }
+        );
 
-        if (error) {
-          throw error;
+        const result = await response.json();
+
+        if (!response.ok) {
+          throw new Error(
+            result.error || "Unable to retrieve this opportunity."
+          );
         }
+
+        const data = result.opportunity;
 
         if (!data) {
           throw new Error("Opportunity not found.");
         }
-
         if (cancelled) {
           return;
         }
@@ -771,16 +778,15 @@ export default function EditOpportunityForm({
     setSaving(true);
 
     try {
-      const {
-        data: { user },
-        error: authError,
-      } = await supabase.auth.getUser();
+      const sessionResponse = await fetch("/api/admin/session", {
+        method: "GET",
+        credentials: "same-origin",
+        cache: "no-store",
+      });
 
-      if (authError) {
-        throw authError;
-      }
+      const sessionResult = await sessionResponse.json();
 
-      if (!user) {
+      if (!sessionResponse.ok || !sessionResult.authenticated) {
         router.replace("/admin/login");
         return;
       }
@@ -807,20 +813,29 @@ export default function EditOpportunityForm({
           publicationAction === "scheduled" ? publishAt : null,
       };
 
-      const { data, error } = await supabase
-        .from("Opportunities")
-        .update(updateData)
-        .eq("id", id)
-        .select("id");
 
-      if (error) {
-        throw error;
+      const response = await fetch(
+        `/api/admin/opportunities/${encodeURIComponent(id)}`,
+        {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          credentials: "same-origin",
+          body: JSON.stringify(updateData),
+        }
+      );
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          result.error || "Unable to update this opportunity."
+        );
       }
 
-      if (!data || data.length === 0) {
-        throw new Error(
-          "No opportunity was updated. Check your Supabase Row Level Security policies and admin permissions.",
-        );
+      if (!result.opportunity) {
+        throw new Error("The opportunity update could not be confirmed.");
       }
 
       router.push("/admin");

@@ -3,14 +3,6 @@
 
 import { useId, useState, type FormEvent } from "react";
 
-import {
-  FunctionsFetchError,
-  FunctionsHttpError,
-  FunctionsRelayError,
-} from "@supabase/supabase-js";
-
-import { supabase } from "@/lib/supabase";
-
 const SUBSCRIBED_KEY = "opportunitySphereSubscribed";
 const SUBSCRIBED_EVENT = "opportunitySphereSubscribed";
 
@@ -72,8 +64,6 @@ function isValidEmail(email: string): boolean {
 function markAsSubscribed(closePopup: boolean) {
   window.localStorage.setItem(SUBSCRIBED_KEY, "true");
 
-  // Keep the popup open so the confirmation message is visible.
-  // Other subscription forms can still close an open popup.
   if (closePopup) {
     window.dispatchEvent(new Event(SUBSCRIBED_EVENT));
   }
@@ -113,62 +103,41 @@ export default function SubscribeForm({
     setMessage("");
 
     try {
-      const { data: functionData, error: functionError } =
-        await supabase.functions.invoke("subscribe", {
-          body: {
-            email: cleanEmail,
-            website: honeypot,
-          },
-        });
+      const response = await fetch("/api/subscribe", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          email: cleanEmail,
+          website: honeypot,
+        }),
+      });
 
-      if (functionError) {
-        if (functionError instanceof FunctionsHttpError) {
-          let serverMessage = "";
+      let responseData: {
+        success?: boolean;
+        alreadySubscribed?: boolean;
+        message?: string;
+        error?: string;
+      } = {};
 
-          try {
-            const responseBody = await functionError.context.json();
-
-            if (typeof responseBody?.message === "string") {
-              serverMessage = responseBody.message;
-            } else if (typeof responseBody?.error === "string") {
-              serverMessage = responseBody.error;
-            }
-          } catch {
-            // The server may not return a readable JSON response.
-          }
-
-          throw new Error(
-            serverMessage ||
-              "The subscription request could not be completed. Please try again."
-          );
-        }
-
-        if (functionError instanceof FunctionsRelayError) {
-          throw new Error(
-            "The subscription service could not process your request. Please try again shortly."
-          );
-        }
-
-        if (functionError instanceof FunctionsFetchError) {
-          throw new Error(
-            "Unable to connect to the subscription service. Check your internet connection and try again."
-          );
-        }
-
+      try {
+        responseData = await response.json();
+      } catch {
         throw new Error(
-          "Something went wrong while subscribing. Please try again."
+          "The subscription service returned an invalid response. Please try again."
         );
       }
 
-      if (functionData?.success === false) {
+      if (!response.ok || responseData.success === false) {
         throw new Error(
-          typeof functionData.message === "string"
-            ? functionData.message
-            : "Your subscription could not be completed. Please try again."
+          responseData.message ||
+            responseData.error ||
+            "The subscription request could not be completed. Please try again."
         );
       }
 
-      if (functionData?.alreadySubscribed === true) {
+      if (responseData.alreadySubscribed === true) {
         setMessage(
           "This email is already registered. If you haven't confirmed your subscription yet, please check your inbox and spam folder for the confirmation email."
         );
@@ -259,7 +228,6 @@ export default function SubscribeForm({
             onSubmit={handleSubmit}
             className={compact ? "mt-5 w-full" : "mx-auto mt-8 max-w-2xl"}
           >
-            {/* Hidden spam-prevention field */}
             <div
               aria-hidden="true"
               className="absolute -left-[10000px] top-auto h-px w-px overflow-hidden"

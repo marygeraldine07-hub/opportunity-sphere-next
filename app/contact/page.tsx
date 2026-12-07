@@ -1,9 +1,8 @@
+
 "use client";
 
 import { useState, type FormEvent, type ChangeEvent } from "react";
-import type { Metadata } from "next";
 import Link from "next/link";
-import { supabase } from "@/lib/supabase";
 
 type FormData = {
   name: string;
@@ -66,8 +65,8 @@ export default function ContactPage() {
       return;
     }
 
-    if (cleanName.length > 120) {
-      setErrorMessage("Please keep your name within 120 characters.");
+    if (cleanName.length > 150) {
+      setErrorMessage("Please keep your name within 150 characters.");
       return;
     }
 
@@ -81,47 +80,36 @@ export default function ContactPage() {
       return;
     }
 
-    if (cleanMessage.length > 10000) {
-      setErrorMessage("Your message is too long. Please keep it under 10,000 characters.");
+    if (cleanMessage.length > 5000) {
+      setErrorMessage("Your message is too long. Please keep it under 5,000 characters.");
       return;
     }
 
     setSending(true);
 
     try {
-      const { data, error } = await supabase.functions.invoke(
-        "send-contact-message",
-        {
-          body: {
-            name: cleanName,
-            email: cleanEmail,
-            subject: cleanSubject,
-            message: cleanMessage,
-            website: honeypot,
-          },
-        }
-      );
+      const response = await fetch("/api/contact", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          name: cleanName,
+          email: cleanEmail,
+          subject: cleanSubject,
+          message: cleanMessage,
+          website: honeypot,
+        }),
+      });
 
-      if (error) {
-        let actualError = error.message || "Unable to send your message.";
+      const data = await response.json().catch(() => null);
 
-        try {
-          if (
-            error.context &&
-            typeof error.context.json === "function"
-          ) {
-            const errorBody = await error.context.json();
-
-            actualError =
-              errorBody?.error ||
-              errorBody?.message ||
-              actualError;
-          }
-        } catch {
-          // Retain the original error if its response is not readable.
-        }
-
-        throw new Error(actualError);
+      if (!response.ok) {
+        throw new Error(
+          data?.error ||
+            data?.message ||
+            "Unable to send your message. Please try again."
+        );
       }
 
       if (!data || data.success !== true) {
@@ -299,7 +287,7 @@ export default function ContactPage() {
                   aria-label="Opportunity Sphere on LinkedIn"
                   className="rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:border-blue-300 hover:text-blue-700"
                 >
-                  LinkedIn ↗
+                  LinkedIn →
                 </a>
 
                 <a
@@ -309,7 +297,7 @@ export default function ContactPage() {
                   aria-label="Opportunity Sphere on Facebook"
                   className="rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:border-blue-300 hover:text-blue-700"
                 >
-                  Facebook ↗
+                  Facebook →
                 </a>
 
                 <a
@@ -319,7 +307,7 @@ export default function ContactPage() {
                   aria-label="Opportunity Sphere on X"
                   className="rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:border-blue-300 hover:text-blue-700"
                 >
-                  X ↗
+                  X →
                 </a>
               </div>
             </div>
@@ -408,7 +396,7 @@ export default function ContactPage() {
                         onChange={handleChange}
                         placeholder="Enter your name"
                         autoComplete="name"
-                        maxLength={120}
+                        maxLength={150}
                         required
                         disabled={sending}
                         className="w-full rounded-lg border border-slate-300 bg-white px-4 py-3 text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 disabled:cursor-not-allowed disabled:bg-slate-100"
@@ -475,14 +463,14 @@ export default function ContactPage() {
                         onChange={handleChange}
                         placeholder="Tell us how we can help..."
                         rows={6}
-                        maxLength={10000}
+                        maxLength={5000}
                         required
                         disabled={sending}
                         className="w-full resize-y rounded-lg border border-slate-300 bg-white px-4 py-3 text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 disabled:cursor-not-allowed disabled:bg-slate-100"
                       />
 
                       <p className="mt-2 text-right text-xs text-slate-500">
-                        {formData.message.length.toLocaleString()} / 10,000 characters
+                        {formData.message.length.toLocaleString()} / 5,000 characters
                       </p>
                     </div>
                   </div>

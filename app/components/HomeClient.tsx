@@ -3,7 +3,6 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { supabase } from "@/lib/supabase";
 import SubscribeForm from "@/app/components/SubscribeForm";
 import type { Opportunity } from "@/app/types/opportunity";
 
@@ -31,6 +30,15 @@ const listingSections = [
   { title: "Latest Grants", eyebrow: "Support your ideas", description: "Explore funding opportunities for eligible projects, research and initiatives.", href: "/grants", category: "grant" },
   { title: "Latest Jobs", eyebrow: "Take your next step", description: "Browse employment opportunities across different sectors and locations.", href: "/jobs", category: "job" },
 ];
+
+type OpportunitiesApiResponse = {
+  opportunities: Opportunity[];
+  total: number;
+  page: number;
+  totalPages: number;
+  countries: string[];
+  error?: string;
+};
 
 function asText(value: string | string[] | null | undefined): string {
   if (Array.isArray(value)) return value.join(", ");
@@ -111,7 +119,6 @@ function formatDate(value: string | null): string {
   }).format(date);
 }
 
-
 function formatCreatedDate(
   createdAt: string | null,
   publishAt?: string | null
@@ -131,7 +138,6 @@ function formatCreatedDate(
     timeZone: "UTC",
   }).format(date);
 }
-
 
 function isExpired(deadline: string | null): boolean {
   if (!deadline) return false;
@@ -209,19 +215,15 @@ function OpportunityCard({ opportunity }: { opportunity: Opportunity }) {
               </span>
             </div>
           )}
-
           <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/25 via-transparent to-black/70" />
-
           <span className="absolute left-2 top-2 max-w-[65%] truncate rounded-full bg-white/95 px-2.5 py-1 text-xs font-semibold text-blue-800 shadow-sm sm:left-3 sm:top-3">
             {category}
           </span>
-
           {opportunity.featured && (
             <span className="absolute right-2 top-2 rounded-full bg-amber-100 px-2 py-1 text-[10px] font-semibold text-amber-800 shadow-sm sm:right-3 sm:top-3 sm:text-xs">
               ★ Featured
             </span>
           )}
-
           <div className="absolute bottom-2 left-2 right-2 flex flex-wrap items-end gap-1 sm:bottom-3 sm:left-3 sm:right-3 sm:gap-1.5">
             {opportunity.country && (
               <span className="inline-flex max-w-full items-center break-words rounded-md border border-white/20 bg-slate-950/75 px-2 py-1 text-[10px] font-medium text-white backdrop-blur-sm sm:text-xs">
@@ -229,7 +231,6 @@ function OpportunityCard({ opportunity }: { opportunity: Opportunity }) {
                 {opportunity.country}
               </span>
             )}
-
             {studyLevels.map((level, index) => (
               <span
                 key={`${level}-${index}`}
@@ -312,11 +313,9 @@ function SectionHeading({
         <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-blue-700 sm:text-xs sm:tracking-[0.18em]">
           {eyebrow}
         </p>
-
         <h2 className="mt-2 break-words text-xl font-extrabold leading-tight tracking-tight text-slate-950 min-[400px]:text-2xl sm:text-3xl">
           {title}
         </h2>
-
         <p className="mt-2 max-w-2xl text-justify text-sm leading-6 text-slate-600 sm:text-base">
           {description}
         </p>
@@ -355,33 +354,54 @@ export default function HomeClient({
     setError("");
 
     try {
-      const { data, error: fetchError } = await supabase
-        .from("Opportunities")
-        .select(
-          "id,title,organization,category,country,study_level,field,funding,deadline,application_link,image_url,featured,slug,created_at,publish_at,publication_status,description"
-        )
-        .eq("publication_status", "published")
-        .order("created_at", { ascending: false })
-        .limit(1000);
-
-      if (fetchError) {
-        console.error("Could not load opportunities:", fetchError.message);
-
-        setError(
-          "We couldn't load opportunities right now. Please try again shortly."
+      async function fetchPage(page: number): Promise<OpportunitiesApiResponse> {
+        const response = await fetch(
+          `/api/opportunities?page=${page}&includeExpired=true`,
+          {
+            method: "GET",
+            cache: "no-store",
+          }
         );
 
-        setOpportunities([]);
-        return;
+        const result =
+          (await response.json()) as OpportunitiesApiResponse;
+
+        if (!response.ok) {
+          throw new Error(
+            result.error || "Unable to load opportunities."
+          );
+        }
+
+        if (!Array.isArray(result.opportunities)) {
+          throw new Error("The opportunities response was invalid.");
+        }
+
+        return result;
       }
 
+      // Fetch the first page to determine how many pages exist.
+      const firstPage = await fetchPage(1);
+
+      // Retrieve all remaining pages from Neon.
+      const remainingPages = await Promise.all(
+        Array.from(
+          { length: Math.max(0, firstPage.totalPages - 1) },
+          (_, index) => fetchPage(index + 2)
+        )
+      );
+
+      const allOpportunities = [
+        ...firstPage.opportunities,
+        ...remainingPages.flatMap((page) => page.opportunities),
+      ];
+
       setOpportunities(
-        ((data || []) as Opportunity[]).filter(
+        allOpportunities.filter(
           (item) => Boolean(item.title) && isPubliclyVisible(item)
         )
       );
     } catch (fetchError) {
-      console.error("Unexpected error loading opportunities:", fetchError);
+      console.error("Could not load opportunities from Neon:", fetchError);
 
       setError(
         "We couldn't load opportunities right now. Please try again shortly."
@@ -394,10 +414,10 @@ export default function HomeClient({
   }, []);
 
   useEffect(() => {
-    if (initialOpportunities.length === 0) {
+    if (initialOpportunities.length === 0 && !initialError) {
       void loadOpportunities();
     }
-  }, [initialOpportunities.length, loadOpportunities]);
+  }, [initialOpportunities.length, initialError, loadOpportunities]);
 
   const normalizedSearch = normalizeSearchText(search);
   const searchTerms = normalizedSearch ? normalizedSearch.split(" ") : [];

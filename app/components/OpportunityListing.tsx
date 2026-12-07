@@ -1,10 +1,8 @@
 
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { supabase } from "@/lib/supabase";
 
 type Opportunity = {
   id: string | number;
@@ -26,14 +24,20 @@ type Opportunity = {
   publication_status?: string | null;
 };
 
-type OpportunityListingProps = {
-  category?: string;
-  initialOpportunities?: Opportunity[];
-};
-
 type SortOption = "newest" | "oldest" | "deadline";
 
-const PAGE_SIZE = 12;
+type OpportunitiesApiResponse = {
+  opportunities: Opportunity[];
+  total: number;
+  page: number;
+  totalPages: number;
+  countries: string[];
+  error?: string;
+};
+
+type OpportunityListingProps = {
+  category?: string;
+};
 
 const CATEGORIES = [
   { label: "Scholarships", value: "scholarship", href: "/scholarships" },
@@ -89,66 +93,6 @@ function normalizeArrayValue(value: unknown): string[] {
   }
 
   return [trimmed];
-}
-
-function getCategoryValues(value: Opportunity["category"]): string[] {
-  return normalizeArrayValue(value).map(normalize).filter(Boolean);
-}
-
-function categoryMatches(
-  opportunity: Opportunity,
-  selectedCategory: string
-): boolean {
-  const selected = normalize(selectedCategory);
-
-  if (!selected || selected === "all") {
-    return true;
-  }
-
-  const categories = getCategoryValues(opportunity.category);
-
-  const aliases: Record<string, string[]> = {
-    scholarship: ["scholarship", "scholarships"],
-    scholarships: ["scholarship", "scholarships"],
-    job: ["job", "jobs", "employment"],
-    jobs: ["job", "jobs", "employment"],
-    internship: ["internship", "internships"],
-    internships: ["internship", "internships"],
-    grant: ["grant", "grants"],
-    grants: ["grant", "grants"],
-    fellowship: ["fellowship", "fellowships"],
-    fellowships: ["fellowship", "fellowships"],
-    conference: ["conference", "conferences"],
-    conferences: ["conference", "conferences"],
-    "course training": [
-      "course training",
-      "courses training",
-      "course",
-      "courses",
-      "training",
-    ],
-    "courses training": [
-      "course training",
-      "courses training",
-      "course",
-      "courses",
-      "training",
-    ],
-    "phd research": [
-      "phd research",
-      "phd",
-      "research",
-      "doctoral research",
-    ],
-  };
-
-  const accepted = aliases[selected] ?? [selected];
-
-  return categories.some((item) =>
-    accepted.some(
-      (candidate) => item === candidate || item.includes(candidate)
-    )
-  );
 }
 
 function getOpportunityUrl(opportunity: Opportunity): string {
@@ -247,37 +191,6 @@ function getPublicationDate(opportunity: Opportunity): string | null {
   return opportunity.publish_at || opportunity.created_at || null;
 }
 
-/**
- * Public listings must never expose drafts, scheduled records, or
- * published records whose publication timestamp is still in the future.
- * A missing publish_at is allowed for immediately published legacy records.
- */
-function isPubliclyVisible(opportunity: Opportunity): boolean {
-  if (opportunity.publication_status !== "published") {
-    return false;
-  }
-
-  if (!opportunity.publish_at) {
-    return true;
-  }
-
-  const publishTimestamp = new Date(opportunity.publish_at).getTime();
-
-  return Number.isFinite(publishTimestamp) && publishTimestamp <= Date.now();
-}
-
-function getPublicationTimestamp(opportunity: Opportunity): number {
-  const publicationDate = getPublicationDate(opportunity);
-
-  if (!publicationDate) {
-    return 0;
-  }
-
-  const timestamp = new Date(publicationDate).getTime();
-
-  return Number.isNaN(timestamp) ? 0 : timestamp;
-}
-
 function formatPublicationDate(opportunity: Opportunity): string {
   const publicationDate = getPublicationDate(opportunity);
 
@@ -352,22 +265,18 @@ function updateListingUrl(
 
 export default function OpportunityListing({
   category = "all",
-  initialOpportunities,
 }: OpportunityListingProps) {
-  const pathname = usePathname();
   const listingTopRef = useRef<HTMLElement | null>(null);
 
-  const restoringUrlRef = useRef(false);
+  const [opportunities, setOpportunities] = useState<Opportunity[]>([]);
+  const [countries, setCountries] = useState<string[]>([]);
+  const [totalCount, setTotalCount] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
 
-  const [opportunities, setOpportunities] = useState<Opportunity[]>(
-    (initialOpportunities ?? []).filter(isPubliclyVisible)
-  );
-
-  const [loading, setLoading] = useState(
-    initialOpportunities === undefined
-  );
-
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [retryCount, setRetryCount] = useState(0);
+
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedCountry, setSelectedCountry] = useState("all");
   const [selectedFunding, setSelectedFunding] = useState("all");
@@ -380,28 +289,20 @@ export default function OpportunityListing({
   }, []);
 
   useEffect(() => {
-    restoringUrlRef.current = true;
-
     const params = new URLSearchParams(window.location.search);
 
     setSearchTerm(params.get("search") ?? "");
     setSortBy(getSortFromUrl());
     setCurrentPage(getPageFromUrl());
-
-    restoringUrlRef.current = false;
   }, []);
 
   useEffect(() => {
     function handlePopState() {
-      restoringUrlRef.current = true;
-
       const params = new URLSearchParams(window.location.search);
 
       setSearchTerm(params.get("search") ?? "");
       setSortBy(getSortFromUrl());
       setCurrentPage(getPageFromUrl());
-
-      restoringUrlRef.current = false;
     }
 
     window.addEventListener("popstate", handlePopState);
@@ -412,193 +313,102 @@ export default function OpportunityListing({
   }, []);
 
   /*
-   * Load opportunities only when server data has not been supplied.
-   * Include publish_at in the query so scheduled publication dates
-   * are available in both loading methods.
+   * Fetch only the records required for the current page.
+   * Filtering, sorting, and pagination are handled by Neon
+   * through the /api/opportunities endpoint.
+   *
+   * Search requests are debounced to avoid sending a request
+   * for every individual keystroke.
    */
   useEffect(() => {
-    if (initialOpportunities !== undefined) {
-      setOpportunities(initialOpportunities.filter(isPubliclyVisible));
-
-      setLoading(false);
-      setError("");
-      return;
-    }
-
-    let cancelled = false;
+    const controller = new AbortController();
 
     async function fetchOpportunities() {
       setLoading(true);
       setError("");
 
-      const { data, error: queryError } = await supabase
-        .from("Opportunities")
-        .select(
-          "id, title, organization, category, country, study_level, field, funding, deadline, application_link, image_url, featured, slug, created_at, publish_at, description, publication_status"
-        )
-        .eq("publication_status", "published")
-        .order("publish_at", {
-          ascending: false,
-          nullsFirst: false,
-        })
-        .order("created_at", { ascending: false })
-        .limit(1000);
+      const params = new URLSearchParams({
+        category,
+        search: searchTerm.trim(),
+        country: selectedCountry,
+        funding: selectedFunding,
+        sort: sortBy,
+        page: String(currentPage),
+      });
 
-      if (cancelled) {
-        return;
-      }
+      try {
+        const response = await fetch(
+          `/api/opportunities?${params.toString()}`,
+          {
+            method: "GET",
+            cache: "no-store",
+            signal: controller.signal,
+          }
+        );
 
-      if (queryError) {
-        console.error("Error loading opportunities:", queryError);
-        setError("We couldn't load opportunities. Please try again.");
+        const result =
+          (await response.json()) as OpportunitiesApiResponse;
+
+        if (!response.ok) {
+          throw new Error(
+            result.error ||
+              "We couldn't load opportunities. Please try again."
+          );
+        }
+
+        setOpportunities(result.opportunities ?? []);
+        setCountries(result.countries ?? []);
+        setTotalCount(result.total ?? 0);
+        setTotalPages(Math.max(1, result.totalPages ?? 1));
+
+        if (result.page !== currentPage) {
+          setCurrentPage(result.page);
+
+          updateListingUrl(result.page, sortBy, "replace");
+        }
+      } catch (fetchError) {
+        if (
+          fetchError instanceof Error &&
+          fetchError.name === "AbortError"
+        ) {
+          return;
+        }
+
+        console.error("Error loading opportunities:", fetchError);
+
+        setError(
+          fetchError instanceof Error
+            ? fetchError.message
+            : "We couldn't load opportunities. Please try again."
+        );
+
         setOpportunities([]);
-      } else {
-        setOpportunities(
-          ((data ?? []) as Opportunity[]).filter(isPubliclyVisible)
-        );
-      }
-
-      setLoading(false);
-    }
-
-    void fetchOpportunities();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [initialOpportunities, pathname]);
-
-  const countries = useMemo(() => {
-    const unique = new Set<string>();
-
-    opportunities.forEach((opportunity) => {
-      const country = opportunity.country?.trim();
-
-      if (country) {
-        unique.add(country);
-      }
-    });
-
-    return Array.from(unique).sort((a, b) => a.localeCompare(b));
-  }, [opportunities]);
-
-  const filteredOpportunities = useMemo(() => {
-    const normalizedSearch = normalize(searchTerm);
-    const searchWords = normalizedSearch.split(/\s+/).filter(Boolean);
-
-    return opportunities.filter((opportunity) => {
-      if (!isPubliclyVisible(opportunity)) {
-        return false;
-      }
-
-      if (!categoryMatches(opportunity, category)) {
-        return false;
-      }
-
-      const expired = isExpired(opportunity, today);
-
-      if (expired && !normalizedSearch) {
-        return false;
-      }
-
-      if (
-        selectedCountry !== "all" &&
-        opportunity.country?.trim() !== selectedCountry
-      ) {
-        return false;
-      }
-
-      if (
-        selectedFunding !== "all" &&
-        normalize(opportunity.funding) !== normalize(selectedFunding)
-      ) {
-        return false;
-      }
-
-      if (normalizedSearch) {
-        const searchableText = normalize(
-          [
-            opportunity.title,
-            opportunity.organization,
-            opportunity.country,
-            opportunity.category,
-            opportunity.field,
-            opportunity.study_level,
-            opportunity.funding,
-            opportunity.deadline,
-          ]
-            .filter(Boolean)
-            .join(" ")
-        );
-
-        if (!searchWords.every((word) => searchableText.includes(word))) {
-          return false;
+        setTotalCount(0);
+        setTotalPages(1);
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoading(false);
         }
       }
+    }
 
-      return true;
-    });
+    const timeout = window.setTimeout(() => {
+      void fetchOpportunities();
+    }, searchTerm.trim() ? 300 : 0);
+
+    return () => {
+      window.clearTimeout(timeout);
+      controller.abort();
+    };
   }, [
-    opportunities,
     category,
-    today,
     searchTerm,
     selectedCountry,
     selectedFunding,
+    sortBy,
+    currentPage,
+    retryCount,
   ]);
-
-  /*
-   * Newest and oldest now use publication dates rather than
-   * the date the admin originally created the opportunity.
-   */
-  const sortedOpportunities = useMemo(() => {
-    const result = [...filteredOpportunities];
-
-    if (sortBy === "oldest") {
-      result.sort(
-        (a, b) => getPublicationTimestamp(a) - getPublicationTimestamp(b)
-      );
-    } else if (sortBy === "deadline") {
-      result.sort((a, b) => {
-        const deadlineA = getDeadlineDate(a.deadline) ?? "9999-12-31";
-        const deadlineB = getDeadlineDate(b.deadline) ?? "9999-12-31";
-
-        return deadlineA.localeCompare(deadlineB);
-      });
-    } else {
-      result.sort(
-        (a, b) => getPublicationTimestamp(b) - getPublicationTimestamp(a)
-      );
-    }
-
-    return result;
-  }, [filteredOpportunities, sortBy]);
-
-  const totalPages = Math.max(
-    1,
-    Math.ceil(sortedOpportunities.length / PAGE_SIZE)
-  );
-
-  const visibleOpportunities = useMemo(() => {
-    const startIndex = (currentPage - 1) * PAGE_SIZE;
-
-    return sortedOpportunities.slice(
-      startIndex,
-      startIndex + PAGE_SIZE
-    );
-  }, [sortedOpportunities, currentPage]);
-
-  useEffect(() => {
-    setCurrentPage((page) => {
-      const correctedPage = Math.max(1, Math.min(page, totalPages));
-
-      if (correctedPage !== page) {
-        updateListingUrl(correctedPage, sortBy, "replace");
-      }
-
-      return correctedPage;
-    });
-  }, [totalPages, sortBy]);
 
   const normalizedCategory = normalize(category);
 
@@ -763,7 +573,9 @@ export default function OpportunityListing({
                 id="opportunity-search"
                 type="search"
                 value={searchTerm}
-                onChange={(event) => handleSearchChange(event.target.value)}
+                onChange={(event) =>
+                  handleSearchChange(event.target.value)
+                }
                 placeholder="Search title, organisation, field..."
                 className="w-full rounded-lg border border-gray-300 px-4 py-3 text-sm text-gray-900 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
               />
@@ -780,10 +592,13 @@ export default function OpportunityListing({
               <select
                 id="country-filter"
                 value={selectedCountry}
-                onChange={(event) => handleCountryChange(event.target.value)}
+                onChange={(event) =>
+                  handleCountryChange(event.target.value)
+                }
                 className="w-full rounded-lg border border-gray-300 bg-white px-3 py-3 text-sm text-gray-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
               >
                 <option value="all">All countries</option>
+
                 {countries.map((country) => (
                   <option key={country} value={country}>
                     {country}
@@ -803,7 +618,9 @@ export default function OpportunityListing({
               <select
                 id="funding-filter"
                 value={selectedFunding}
-                onChange={(event) => handleFundingChange(event.target.value)}
+                onChange={(event) =>
+                  handleFundingChange(event.target.value)
+                }
                 className="w-full rounded-lg border border-gray-300 bg-white px-3 py-3 text-sm text-gray-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
               >
                 <option value="all">All funding types</option>
@@ -852,14 +669,12 @@ export default function OpportunityListing({
           <p className="text-sm text-gray-600" aria-live="polite">
             {loading
               ? "Loading opportunities..."
-              : `${sortedOpportunities.length} ${
-                  sortedOpportunities.length === 1
-                    ? "opportunity"
-                    : "opportunities"
+              : `${totalCount} ${
+                  totalCount === 1 ? "opportunity" : "opportunities"
                 } found`}
           </p>
 
-          {!loading && sortedOpportunities.length > 0 && (
+          {!loading && totalCount > 0 && (
             <p className="text-sm text-gray-500">
               Page {currentPage} of {totalPages}
             </p>
@@ -872,9 +687,13 @@ export default function OpportunityListing({
             className="mb-6 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800"
           >
             <p>{error}</p>
+
             <button
               type="button"
-              onClick={() => window.location.reload()}
+              onClick={() => {
+                setError("");
+                setRetryCount((count) => count + 1);
+              }}
               className="mt-2 font-semibold underline"
             >
               Try again
@@ -890,6 +709,7 @@ export default function OpportunityListing({
                 className="overflow-hidden rounded-xl border border-gray-200 bg-white"
               >
                 <div className="h-36 animate-pulse bg-gray-200 sm:h-40" />
+
                 <div className="space-y-3 p-4">
                   <div className="h-3 w-1/3 animate-pulse rounded bg-gray-200" />
                   <div className="h-5 w-full animate-pulse rounded bg-gray-200" />
@@ -899,15 +719,20 @@ export default function OpportunityListing({
               </div>
             ))}
           </div>
-        ) : visibleOpportunities.length > 0 ? (
+        ) : opportunities.length > 0 ? (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {visibleOpportunities.map((opportunity) => {
+            {opportunities.map((opportunity) => {
               const expired = isExpired(opportunity, today);
-              const categoryNames = normalizeArrayValue(opportunity.category);
-              const studyLevels = normalizeArrayValue(opportunity.study_level);
+              const categoryNames = normalizeArrayValue(
+                opportunity.category
+              );
+              const studyLevels = normalizeArrayValue(
+                opportunity.study_level
+              );
               const fields = normalizeArrayValue(opportunity.field);
 
-              const publicationDate = formatPublicationDate(opportunity);
+              const publicationDate =
+                formatPublicationDate(opportunity);
               const opportunityUrl = getOpportunityUrl(opportunity);
 
               return (
@@ -935,7 +760,9 @@ export default function OpportunityListing({
                           className="absolute inset-0 flex items-center justify-center"
                           aria-hidden="true"
                         >
-                          <span className="text-5xl opacity-70">🎓</span>
+                          <span className="text-5xl opacity-70">
+                            🎓
+                          </span>
                         </div>
                       )}
 
@@ -1021,6 +848,7 @@ export default function OpportunityListing({
                             >
                               📍
                             </span>
+
                             <span className="min-w-0 break-words text-gray-700">
                               {opportunity.country}
                             </span>
@@ -1035,6 +863,7 @@ export default function OpportunityListing({
                             >
                               🎓
                             </span>
+
                             <span className="min-w-0 break-words text-gray-700">
                               {studyLevels.slice(0, 2).join(", ")}
                             </span>
@@ -1049,6 +878,7 @@ export default function OpportunityListing({
                             >
                               ◈
                             </span>
+
                             <span className="min-w-0 break-words text-gray-600">
                               {fields.slice(0, 2).join(", ")}
                               {fields.length > 2 ? "…" : ""}
@@ -1101,7 +931,10 @@ export default function OpportunityListing({
               Previous
             </button>
 
-            {Array.from({ length: totalPages }, (_, index) => index + 1)
+            {Array.from(
+              { length: totalPages },
+              (_, index) => index + 1
+            )
               .filter(
                 (page) =>
                   page === 1 ||
@@ -1111,7 +944,10 @@ export default function OpportunityListing({
               .map((page, index, pages) => (
                 <span key={page} className="contents">
                   {index > 0 && page - pages[index - 1] > 1 && (
-                    <span className="px-1 text-gray-400" aria-hidden="true">
+                    <span
+                      className="px-1 text-gray-400"
+                      aria-hidden="true"
+                    >
                       …
                     </span>
                   )}
@@ -1119,7 +955,9 @@ export default function OpportunityListing({
                   <button
                     type="button"
                     onClick={() => goToPage(page)}
-                    aria-current={currentPage === page ? "page" : undefined}
+                    aria-current={
+                      currentPage === page ? "page" : undefined
+                    }
                     className={`min-w-10 rounded-lg border px-3 py-2 text-sm font-medium ${
                       currentPage === page
                         ? "border-blue-700 bg-blue-700 text-white"

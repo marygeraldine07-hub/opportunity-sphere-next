@@ -2,7 +2,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import OpportunityListing from "@/app/components/OpportunityListing";
-import { getPublishedOpportunities } from "@/lib/opportunities-server";
 
 export const metadata: Metadata = {
   title: "Grants | Funding Opportunities for Individuals and Organisations",
@@ -13,15 +12,8 @@ export const metadata: Metadata = {
   },
 };
 
-async function GrantsContent() {
-  const opportunities = await getPublishedOpportunities();
-
-  return (
-    <OpportunityListing
-      category="grants"
-      initialOpportunities={opportunities}
-    />
-  );
+function GrantsContent() {
+  return <OpportunityListing category="grants" />;
 }
 
 export default function GrantsPage() {

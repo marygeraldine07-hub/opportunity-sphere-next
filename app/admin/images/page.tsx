@@ -3,7 +3,6 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { supabase } from "@/lib/supabase";
 
 type OpportunityImage = {
   id: string | number;
@@ -26,7 +25,6 @@ type AuditRecord = OpportunityImage & {
 };
 
 const OWN_DOMAIN = "opportunitysphere.com";
-const STORAGE_BUCKET = "opportunity-images";
 const MAX_FILE_SIZE = 100 * 1024;
 
 function getImageHost(url: string): string {
@@ -42,20 +40,9 @@ function isOwnedImage(url: string): boolean {
     const parsed = new URL(url);
     const host = parsed.hostname.toLowerCase();
 
-    if (
+    return (
       host === OWN_DOMAIN ||
       host.endsWith(`.${OWN_DOMAIN}`)
-    ) {
-      return true;
-    }
-
-    // Images stored in this site's Supabase Storage bucket
-    // are treated as owned images.
-    return (
-      host.endsWith(".supabase.co") &&
-      parsed.pathname.includes(
-        `/storage/v1/object/public/${STORAGE_BUCKET}/`
-      )
     );
   } catch {
     return false;
@@ -134,27 +121,29 @@ export default function AdminImageAuditPage() {
     setMessage("");
 
     try {
-      const {
-        data: { user },
-        error: authError,
-      } = await supabase.auth.getUser();
+      const response = await fetch("/api/admin/images", {
+        method: "GET",
+        credentials: "same-origin",
+        cache: "no-store",
+      });
 
-      if (authError) throw authError;
-
-      if (!user) {
+      if (response.status === 401) {
         window.location.href = "/admin/login";
         return;
       }
 
-      const { data, error } = await supabase
-        .from("Opportunities")
-        .select("id, title, image_url, organization")
-        .order("created_at", { ascending: false });
+      const result = await response.json();
 
-      if (error) throw error;
+      if (!response.ok) {
+        throw new Error(
+          result.error || "Could not load opportunity images."
+        );
+      }
+
+      const data: OpportunityImage[] = result.records ?? [];
 
       setRecords(
-        (data ?? []).map((item) => ({
+        data.map((item) => ({
           ...item,
           title: item.title || "Untitled opportunity",
           image_url: item.image_url || null,
@@ -185,7 +174,10 @@ export default function AdminImageAuditPage() {
     setProgress("");
     setSelectedIds([]);
 
-    const results: AuditRecord[] = [...records];
+    const results: AuditRecord[] = records.map((record) => ({
+      ...record,
+    }));
+
     const batchSize = 5;
 
     try {
@@ -264,14 +256,23 @@ export default function AdminImageAuditPage() {
     setErrorMessage("");
     setMessage("");
 
-    if (!file.type.startsWith("image/")) {
-      setErrorMessage("Please choose an image file.");
+    const allowedTypes = [
+      "image/jpeg",
+      "image/png",
+      "image/webp",
+      "image/gif",
+    ];
+
+    if (!allowedTypes.includes(file.type)) {
+      setErrorMessage(
+        "Please choose a JPEG, PNG, WebP or GIF image."
+      );
       return;
     }
 
-    if (file.size > MAX_FILE_SIZE) {
+    if (file.size === 0 || file.size > MAX_FILE_SIZE) {
       setErrorMessage(
-        "The image must be smaller than 100 KB. Compress it and try again."
+        "The image must be smaller than or equal to 100 KB. Compress it and try again."
       );
       return;
     }
@@ -280,58 +281,37 @@ export default function AdminImageAuditPage() {
     setUploadingId(recordKey);
 
     try {
-      const {
-        data: { user },
-        error: authError,
-      } = await supabase.auth.getUser();
+      const formData = new FormData();
+      formData.append("id", recordKey);
+      formData.append("file", file);
 
-      if (authError) throw authError;
-      if (!user) throw new Error("Please sign in again.");
+      const response = await fetch("/api/admin/images", {
+        method: "POST",
+        credentials: "same-origin",
+        body: formData,
+      });
 
-      const extension =
-        file.name.split(".").pop()?.toLowerCase() || "jpg";
-
-      const safeExtension = /^[a-z0-9]+$/.test(extension)
-        ? extension
-        : "jpg";
-
-      const filePath =
-        `opportunities/${recordKey}-${Date.now()}.${safeExtension}`;
-
-      const { error: uploadError } = await supabase.storage
-        .from(STORAGE_BUCKET)
-        .upload(filePath, file, {
-          cacheControl: "31536000",
-          upsert: false,
-          contentType: file.type,
-        });
-
-      if (uploadError) throw uploadError;
-
-      const {
-        data: { publicUrl },
-      } = supabase.storage
-        .from(STORAGE_BUCKET)
-        .getPublicUrl(filePath);
-
-      const { error: updateError } = await supabase
-        .from("Opportunities")
-        .update({ image_url: publicUrl })
-        .eq("id", record.id);
-
-      if (updateError) {
-        setErrorMessage(
-          `The image uploaded, but the database update failed: ${updateError.message}. The uploaded file may need to be removed manually.`
-        );
+      if (response.status === 401) {
+        window.location.href = "/admin/login";
         return;
       }
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          result.error || "Could not replace the image."
+        );
+      }
+
+      const imageUrl = result.image_url as string;
 
       setRecords((current) =>
         current.map((item) =>
           item.id === record.id
             ? {
                 ...item,
-                image_url: publicUrl,
+                image_url: imageUrl,
                 status: "internal-working",
               }
             : item
@@ -606,6 +586,7 @@ export default function AdminImageAuditPage() {
                           onChange={(event) => {
                             const file = event.target.files?.[0];
                             event.target.value = "";
+
                             if (file) {
                               void uploadReplacement(record, file);
                             }

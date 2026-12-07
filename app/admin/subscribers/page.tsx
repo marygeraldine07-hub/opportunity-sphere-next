@@ -1,9 +1,9 @@
+
 "use client";
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { supabase } from "@/lib/supabase";
 
 export default function AdminSubscribers() {
   const router = useRouter();
@@ -12,72 +12,56 @@ export default function AdminSubscribers() {
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState("");
 
-  useEffect(() => {
-    let cancelled = false;
+  async function loadSubscriberCount() {
+    setLoading(true);
+    setErrorMessage("");
 
-    async function loadSubscriberCount() {
-      setLoading(true);
-      setErrorMessage("");
-
-      try {
-        // Check whether a user is signed in.
-        const {
-          data: { user },
-          error: authError,
-        } = await supabase.auth.getUser();
-
-        if (authError) {
-          throw authError;
+    try {
+      const response = await fetch(
+        "/api/admin/subscribers/count",
+        {
+          method: "GET",
+          credentials: "same-origin",
+          cache: "no-store",
         }
+      );
 
-        if (!user) {
-          router.replace("/admin/login");
-          return;
-        }
+      const result = await response.json();
 
-        // Count active subscribers without retrieving their details.
-        const { count, error } = await supabase
-          .from("Subscribers")
-          .select("id", {
-            count: "exact",
-            head: true,
-          })
-          .eq("active", true);
-
-        if (error) {
-          throw error;
-        }
-
-        if (!cancelled) {
-          setSubscriberCount(count ?? 0);
-        }
-      } catch (error: unknown) {
-        console.error("Error loading subscriber count:", error);
-
-        if (!cancelled) {
-          setErrorMessage(
-            error instanceof Error
-              ? error.message
-              : "Unable to load subscriber count. Please try again."
-          );
-        }
-      } finally {
-        if (!cancelled) {
-          setLoading(false);
-        }
+      if (response.status === 401) {
+        router.replace("/admin/login");
+        return;
       }
+
+      if (!response.ok || !result.success) {
+        throw new Error(
+          result.error ||
+            "Unable to load subscriber count. Please try again."
+        );
+      }
+
+      setSubscriberCount(
+        typeof result.count === "number" ? result.count : 0
+      );
+    } catch (error: unknown) {
+      console.error("Error loading subscriber count:", error);
+
+      setErrorMessage(
+        error instanceof Error
+          ? error.message
+          : "Unable to load subscriber count. Please try again."
+      );
+    } finally {
+      setLoading(false);
     }
+  }
 
-    loadSubscriberCount();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [router]);
+  useEffect(() => {
+    void loadSubscriberCount();
+  }, []);
 
   return (
     <main className="min-h-screen bg-slate-50">
-      {/* Page header */}
       <header className="border-b border-slate-200 bg-white">
         <div className="mx-auto flex max-w-7xl flex-col justify-between gap-6 px-4 py-8 sm:px-6 md:flex-row md:items-center lg:px-8">
           <div>
@@ -117,7 +101,6 @@ export default function AdminSubscribers() {
         </div>
       </header>
 
-      {/* Main content */}
       <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
         <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
           <div className="flex flex-col justify-between gap-4 border-b border-slate-100 px-6 py-6 sm:flex-row sm:items-center sm:px-8">
@@ -177,10 +160,10 @@ export default function AdminSubscribers() {
 
                     <button
                       type="button"
-                      onClick={() => router.refresh()}
+                      onClick={() => void loadSubscriberCount()}
                       className="mt-4 rounded-lg bg-red-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-red-800"
                     >
-                      Refresh page
+                      Try again
                     </button>
                   </div>
                 </div>

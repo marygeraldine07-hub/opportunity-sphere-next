@@ -1,6 +1,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { getOpportunityPath } from "@/lib/opportunity-path";
+import { sql } from "@/lib/neon";
 
 type OpportunityRecord = {
   id: string | number;
@@ -8,57 +9,38 @@ type OpportunityRecord = {
   category: string[] | string | null;
 };
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-
 async function findOpportunity(
   identifier: string
 ): Promise<OpportunityRecord | null> {
-  if (!supabaseUrl || !supabaseAnonKey) {
-    return null;
-  }
-
-  const lookup = async (
-    column: "slug" | "id"
-  ): Promise<OpportunityRecord | null> => {
-    const url = new URL("/rest/v1/Opportunities", supabaseUrl);
-
-    url.searchParams.set("select", "id,slug,category");
-    url.searchParams.set(column, `eq.${identifier}`);
-    url.searchParams.set("limit", "1");
-
-    const response = await fetch(url.toString(), {
-      headers: {
-        apikey: supabaseAnonKey,
-        Authorization: `Bearer ${supabaseAnonKey}`,
-      },
-      cache: "no-store",
-    });
-
-    if (!response.ok) {
-      return null;
-    }
-
-    const records =
-      (await response.json()) as OpportunityRecord[];
-
-    return records[0] ?? null;
-  };
-
   try {
-    const bySlug = await lookup("slug");
+    const bySlug = await sql`
+      SELECT id, slug, category
+      FROM "Opportunities"
+      WHERE slug = ${identifier}
+      LIMIT 1
+    `;
 
-    if (bySlug) {
-      return bySlug;
+    if (bySlug.length > 0) {
+      return bySlug[0] as OpportunityRecord;
     }
 
     // Support legacy URLs containing a numeric database ID.
     if (/^\d+$/.test(identifier)) {
-      return await lookup("id");
+      const byId = await sql`
+        SELECT id, slug, category
+        FROM "Opportunities"
+        WHERE id::text = ${identifier}
+        LIMIT 1
+      `;
+
+      if (byId.length > 0) {
+        return byId[0] as OpportunityRecord;
+      }
     }
 
     return null;
-  } catch {
+  } catch (error) {
+    console.error("Neon opportunity lookup failed:", error);
     return null;
   }
 }

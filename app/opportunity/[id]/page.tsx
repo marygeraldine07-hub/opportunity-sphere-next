@@ -6,7 +6,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { supabase } from "@/lib/supabase";
+import { sql } from "@/lib/neon";
 import SubscribeForm from "@/app/components/SubscribeForm";
 import { getOpportunityPath } from "@/lib/opportunity-path";
 
@@ -19,13 +19,14 @@ type Opportunity = {
   study_level: string[] | string | null;
   field: string[] | string | null;
   funding: string | null;
-  deadline: string | null;
+  deadline: string | Date | null;
   application_link: string | null;
   image_url: string | null;
   description: string | null;
   slug: string | null;
-  created_at: string | null;
+  created_at: string | Date | null;
   publication_status?: string | null;
+  publish_at?: string | Date | null;
 };
 
 type PageProps = {
@@ -41,16 +42,13 @@ type RelatedOpportunityRecord = {
   study_level: string[] | string | null;
   field: string[] | string | null;
   funding: string | null;
-  deadline: string | null;
+  deadline: string | Date | null;
   image_url: string | null;
   slug: string | null;
 };
 
 const SITE_URL = "https://www.opportunitysphere.com";
 const SITE_NAME = "Opportunity Sphere";
-
-const OPPORTUNITY_COLUMNS =
-  "id, title, organization, category, country, study_level, field, funding, deadline, application_link, image_url, description, slug, created_at, publication_status";
 
 function normalizeArrayValue(value: unknown): string[] {
   const result: string[] = [];
@@ -145,16 +143,32 @@ function getAboutHeading(category: string[] | string | null): string {
     : "About This Opportunity";
 }
 
-function formatDate(value: string | null): string {
-  if (!value) return "Not specified";
+function toDateString(value: string | Date | null): string | null {
+  if (value === null || value === undefined) return null;
 
-  const dateOnly = value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (value instanceof Date) {
+    if (Number.isNaN(value.getTime())) return null;
+
+    return value.toISOString().slice(0, 10);
+  }
+
+  const text = String(value).trim();
+
+  return text || null;
+}
+
+function formatDate(value: string | Date | null): string {
+  const dateValue = toDateString(value);
+
+  if (!dateValue) return "Not specified";
+
+  const dateOnly = dateValue.match(/^(\d{4})-(\d{2})-(\d{2})$/);
 
   if (dateOnly) {
     const [, year, month, day] = dateOnly;
     const date = new Date(Number(year), Number(month) - 1, Number(day));
 
-    if (Number.isNaN(date.getTime())) return value;
+    if (Number.isNaN(date.getTime())) return dateValue;
 
     return new Intl.DateTimeFormat("en", {
       day: "numeric",
@@ -163,9 +177,9 @@ function formatDate(value: string | null): string {
     }).format(date);
   }
 
-  const date = new Date(value);
+  const date = new Date(dateValue);
 
-  if (Number.isNaN(date.getTime())) return value;
+  if (Number.isNaN(date.getTime())) return dateValue;
 
   return new Intl.DateTimeFormat("en", {
     day: "numeric",
@@ -177,7 +191,6 @@ function formatDate(value: string | null): string {
 
 async function getTodayInNigeria(): Promise<string> {
   "use cache";
-  // Only the calendar day matters, so a short cache is accurate enough.
   cacheLife({ stale: 300, revalidate: 900, expire: 3600 });
 
   const parts = new Intl.DateTimeFormat("en-CA", {
@@ -194,25 +207,22 @@ async function getTodayInNigeria(): Promise<string> {
   return `${values.year}-${values.month}-${values.day}`;
 }
 
-
 function isOpportunityExpired(
-  deadline: string | null,
+  deadline: string | Date | null,
   today: string
 ): boolean {
-  if (!deadline || !deadline.trim()) return false;
+  const value = toDateString(deadline);
 
-  const value = deadline.trim();
+  if (!value) return false;
 
   let deadlineKey: string;
 
-  // Standard database DATE or ISO timestamp.
   if (/^\d{4}-\d{2}-\d{2}(?:$|T)/.test(value)) {
     deadlineKey = value.slice(0, 10);
   } else {
     const date = new Date(value);
 
     if (Number.isNaN(date.getTime())) {
-      // Do not silently classify unrecognised dates as active.
       console.warn("Unrecognised opportunity deadline:", value);
       return true;
     }
@@ -225,9 +235,7 @@ function isOpportunityExpired(
     }).format(date);
   }
 
-  const match = deadlineKey.match(
-    /^(\d{4})-(\d{2})-(\d{2})$/
-  );
+  const match = deadlineKey.match(/^(\d{4})-(\d{2})-(\d{2})$/);
 
   if (!match) return true;
 
@@ -244,8 +252,6 @@ function isOpportunityExpired(
     return true;
   }
 
-  // Deadline today remains eligible.
-  // Only deadlines before today are expired.
   return deadlineKey < today;
 }
 
@@ -313,69 +319,99 @@ function getAbsoluteImageUrl(
 }
 
 /**
- * Only published opportunities can be returned by this public lookup.
+ * Public opportunity lookup using Neon.
  *
- * First, look up the URL as a slug. If no matching slug exists, check
- * whether the URL contains a UUID and look up the database ID.
+ * First, look up the URL as a slug.
+ * If no matching slug exists, check whether it is a UUID and look up the ID.
  *
- * This is the raw, uncached query. Use getOpportunityBySlugOrId below.
+ * Only published opportunities whose scheduled publication time has arrived
+ * can be returned.
  */
 async function fetchOpportunityBySlugOrId(
   id: string
 ): Promise<Opportunity | null> {
-  const { data: bySlug, error: slugError } = await supabase
-    .from("Opportunities")
-    .select(OPPORTUNITY_COLUMNS)
-    .eq("slug", id)
-    .eq("publication_status", "published")
-    .maybeSingle();
+  if (id === "__build-validation__") {
+  return null;
+}
+  try {
+    const bySlug = await sql`
+      SELECT
+        id,
+        title,
+        organization,
+        category,
+        country,
+        study_level,
+        field,
+        funding,
+        deadline,
+        application_link,
+        image_url,
+        description,
+        slug,
+        created_at,
+        publication_status,
+        publish_at
+      FROM "Opportunities"
+      WHERE
+        slug = ${id}
+        AND publication_status = 'published'
+        AND (
+          publish_at IS NULL
+          OR publish_at <= NOW()
+        )
+      LIMIT 1
+    `;
 
-  if (slugError) {
-    console.error(
-      "Error loading opportunity by slug:",
-      slugError.message
-    );
+    if (bySlug.length > 0) {
+      return bySlug[0] as Opportunity;
+    }
+  } catch (error) {
+    console.error("Error loading opportunity by slug:", error);
   }
 
-  if (bySlug) {
-    return bySlug as Opportunity;
-  }
-
-  // The Opportunities.id column is UUID, not an integer.
   const uuidPattern =
     /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
   if (!uuidPattern.test(id)) return null;
 
-  const { data: byId, error: idError } = await supabase
-    .from("Opportunities")
-    .select(OPPORTUNITY_COLUMNS)
-    .eq("id", id)
-    .eq("publication_status", "published")
-    .maybeSingle();
+  try {
+    const byId = await sql`
+      SELECT
+        id,
+        title,
+        organization,
+        category,
+        country,
+        study_level,
+        field,
+        funding,
+        deadline,
+        application_link,
+        image_url,
+        description,
+        slug,
+        created_at,
+        publication_status,
+        publish_at
+      FROM "Opportunities"
+      WHERE
+        id = ${id}
+        AND publication_status = 'published'
+        AND (
+          publish_at IS NULL
+          OR publish_at <= NOW()
+        )
+      LIMIT 1
+    `;
 
-  if (idError) {
-    console.error(
-      "Error loading opportunity by ID:",
-      idError.message
-    );
+    return (byId[0] as Opportunity | undefined) ?? null;
+  } catch (error) {
+    console.error("Error loading opportunity by ID:", error);
+    return null;
   }
-
-  return (byId as Opportunity | null) ?? null;
 }
 
-/**
- * Cached lookup, shared by generateMetadata and the page, so the database is
- * queried once instead of twice per visit.
- *
- * Cached entries are tagged so they can be cleared immediately when an
- * opportunity is unpublished or edited (see revalidation note below):
- *   - "opportunities" clears every cached opportunity
- *   - "opportunity-<slug or id>" clears one opportunity
- *
- * Missing opportunities are cached only briefly, so a newly published
- * listing appears quickly.
- */
 async function getOpportunityBySlugOrId(
   id: string
 ): Promise<Opportunity | null> {
@@ -396,29 +432,13 @@ async function getOpportunityBySlugOrId(
 }
 
 /**
- * Pre-builds the most recent opportunities at build time so they open from
- * ready-made HTML. Other opportunities are built on first visit, then cached.
+ * Do not query Neon during the production build to generate opportunity slugs.
+ *
+ * Opportunity detail pages are resolved when requested and their data is
+ * cached by getOpportunityBySlugOrId().
  */
-export async function generateStaticParams() {
-  const { data, error } = await supabase
-    .from("Opportunities")
-    .select("slug")
-    .eq("publication_status", "published")
-    .not("slug", "is", null)
-    .order("created_at", { ascending: false })
-    .limit(100);
-
-  if (error) {
-    console.error("Error loading slugs for static params:", error.message);
-  }
-
-  const params = (data ?? [])
-    .map((row) => row.slug as string | null)
-    .filter((slug): slug is string => Boolean(slug))
-    .map((slug) => ({ id: slug }));
-
-  // Cache Components needs at least one static param at build time.
-  return params.length > 0 ? params : [{ id: "placeholder" }];
+export function generateStaticParams() {
+  return [{ id: "__build-validation__" }];
 }
 
 export async function generateMetadata({
@@ -528,12 +548,6 @@ function getRelatedScore(
   return score;
 }
 
-/**
- * Fetch only published opportunities for the related-opportunities section.
- * Cached for a few minutes and cleared by the "opportunities" tag whenever an
- * opportunity is published, edited or unpublished.
- */
-
 async function getRecentRelatedOpportunityRecords():
   Promise<RelatedOpportunityRecord[]> {
   "use cache";
@@ -541,28 +555,40 @@ async function getRecentRelatedOpportunityRecords():
   cacheLife("minutes");
   cacheTag("opportunities");
 
-  const columns =
-    "id, title, organization, category, country, study_level, field, funding, deadline, image_url, slug";
+  try {
+    const data = await sql`
+      SELECT
+        id,
+        title,
+        organization,
+        category,
+        country,
+        study_level,
+        field,
+        funding,
+        deadline,
+        image_url,
+        slug
+      FROM "Opportunities"
+      WHERE
+        publication_status = 'published'
+        AND (
+          publish_at IS NULL
+          OR publish_at <= NOW()
+        )
+      ORDER BY created_at DESC
+      LIMIT 1000
+    `;
 
-  const { data, error } = await supabase
-    .from("Opportunities")
-    .select(columns)
-    .eq("publication_status", "published")
-    .order("created_at", { ascending: false })
-    .limit(1000);
-
-  if (error) {
+    return data as RelatedOpportunityRecord[];
+  } catch (error) {
     console.error(
       "Error loading recent opportunities for recommendations:",
-      error.message
+      error
     );
     return [];
   }
-
-  return (data ?? []) as RelatedOpportunityRecord[];
 }
-
-
 
 async function getRelatedOpportunities(
   current: Opportunity,
@@ -571,28 +597,15 @@ async function getRelatedOpportunities(
   const records = await getRecentRelatedOpportunityRecords();
 
   return records
-    // Exclude the current opportunity.
     .filter((item) => String(item.id) !== String(current.id))
-
-    // Exclude every opportunity whose deadline has passed.
     .filter((item) => !isOpportunityExpired(item.deadline, today))
-
-    // Calculate relevance only for active opportunities.
     .map((item) => ({
       opportunity: item,
       score: getRelatedScore(current, item),
     }))
-
-    // Only retain opportunities with matching categories,
-    // fields of study or study levels.
     .filter((item) => item.score > 0)
-
-    // Show the most relevant opportunities first.
     .sort((a, b) => b.score - a.score)
-
-    // Display a maximum of four.
     .slice(0, 4)
-
     .map((item) => item.opportunity);
 }
 
@@ -622,79 +635,76 @@ async function RelatedOpportunitiesSection({
       </div>
 
       <div className="grid w-full min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-5">
-        {relatedOpportunities.map((item) => {
-          return (
-            <article
-              key={String(item.id)}
-              className="h-[220px] min-w-0 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm transition hover:-translate-y-1 hover:shadow-md"
+        {relatedOpportunities.map((item) => (
+          <article
+            key={String(item.id)}
+            className="h-[220px] min-w-0 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm transition hover:-translate-y-1 hover:shadow-md"
+          >
+            <Link
+              href={getOpportunityPath(item)}
+              className="flex h-full min-w-0 flex-col"
             >
-              <Link
-                href={getOpportunityPath(item)}
-                className="flex h-full min-w-0 flex-col"
-              >
-                <div className="h-20 w-full min-w-0 shrink-0 overflow-hidden bg-gray-100">
-                  {item.image_url && (
-                    /* eslint-disable-next-line @next/next/no-img-element */
-                    <img
-                      src={item.image_url}
-                      alt={item.title}
-                      loading="lazy"
-                      className="block h-20 w-full object-cover"
-                    />
-                  )}
-                </div>
+              <div className="h-20 w-full min-w-0 shrink-0 overflow-hidden bg-gray-100">
+                {item.image_url && (
+                  /* eslint-disable-next-line @next/next/no-img-element */
+                  <img
+                    src={item.image_url}
+                    alt={item.title}
+                    loading="lazy"
+                    className="block h-20 w-full object-cover"
+                  />
+                )}
+              </div>
 
-                <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-2.5">
-                  <p className="mb-1 line-clamp-1 break-words text-[10px] font-semibold uppercase tracking-wide text-blue-700">
-                    {formatList(item.category)}
+              <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-2.5">
+                <p className="mb-1 line-clamp-1 break-words text-[10px] font-semibold uppercase tracking-wide text-blue-700">
+                  {formatList(item.category)}
+                </p>
+
+                <h3 className="line-clamp-2 min-h-[2.25rem] break-words text-sm font-bold leading-snug text-gray-900">
+                  {item.title}
+                </h3>
+
+                {item.organization && (
+                  <p className="mt-1 line-clamp-1 break-words text-[11px] text-gray-600">
+                    {item.organization}
                   </p>
+                )}
 
-                  <h3 className="line-clamp-2 min-h-[2.25rem] break-words text-sm font-bold leading-snug text-gray-900">
-                    {item.title}
-                  </h3>
-
-                  {item.organization && (
-                    <p className="mt-1 line-clamp-1 break-words text-[11px] text-gray-600">
-                      {item.organization}
+                <div className="mt-1.5 space-y-0.5 overflow-hidden break-words text-[11px] leading-4 text-gray-600">
+                  {item.country && (
+                    <p className="line-clamp-1">
+                      <span className="font-semibold">Location:</span>{" "}
+                      {item.country}
                     </p>
                   )}
 
-                  <div className="mt-1.5 space-y-0.5 overflow-hidden break-words text-[11px] leading-4 text-gray-600">
-                    {item.country && (
-                      <p className="line-clamp-1">
-                        <span className="font-semibold">Location:</span>{" "}
-                        {item.country}
-                      </p>
-                    )}
+                  {item.funding && (
+                    <p className="line-clamp-1">
+                      <span className="font-semibold">Funding:</span>{" "}
+                      {item.funding}
+                    </p>
+                  )}
 
-                    {item.funding && (
-                      <p className="line-clamp-1">
-                        <span className="font-semibold">Funding:</span>{" "}
-                        {item.funding}
-                      </p>
-                    )}
-
-                    {item.deadline && (
-                      <p className="line-clamp-1">
-                        <span className="font-semibold">Deadline:</span>{" "}
-                        {formatDate(item.deadline)}
-                      </p>
-                    )}
-                  </div>
-
-                  <span className="mt-auto pt-1 text-[11px] font-semibold text-blue-700">
-                    View opportunity →
-                  </span>
+                  {item.deadline && (
+                    <p className="line-clamp-1">
+                      <span className="font-semibold">Deadline:</span>{" "}
+                      {formatDate(item.deadline)}
+                    </p>
+                  )}
                 </div>
-              </Link>
-            </article>
-          );
-        })}
+
+                <span className="mt-auto pt-1 text-[11px] font-semibold text-blue-700">
+                  View opportunity →
+                </span>
+              </div>
+            </Link>
+          </article>
+        ))}
       </div>
     </section>
   );
 }
-
 
 async function getLatestOpportunities(
   current: Opportunity,
@@ -705,7 +715,6 @@ async function getLatestOpportunities(
   return records
     .filter((item) => String(item.id) !== String(current.id))
     .filter((item) => !isOpportunityExpired(item.deadline, today))
-    // Records are already ordered by created_at, newest first.
     .slice(0, 8);
 }
 
@@ -729,12 +738,16 @@ async function LatestOpportunitiesSection({
       }
     >
       <div className={variant === "sidebar" ? "mb-4" : "mb-6"}>
-        <h2 className={variant === "sidebar"
-          ? "break-words text-xl font-bold text-gray-900"
-          : "break-words text-2xl font-bold text-gray-900"
-        }>
+        <h2
+          className={
+            variant === "sidebar"
+              ? "break-words text-xl font-bold text-gray-900"
+              : "break-words text-2xl font-bold text-gray-900"
+          }
+        >
           Latest Opportunities
         </h2>
+
         {variant !== "sidebar" && (
           <p className="mt-2 break-words text-justify text-base leading-7 text-gray-600 sm:text-[17px] sm:leading-8 lg:text-lg">
             Discover the newest published opportunities. These listings are
@@ -743,11 +756,13 @@ async function LatestOpportunitiesSection({
         )}
       </div>
 
-      <div className={
-        variant === "sidebar"
-          ? "grid w-full min-w-0 grid-cols-1 gap-3"
-          : "grid w-full min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-5"
-      }>
+      <div
+        className={
+          variant === "sidebar"
+            ? "grid w-full min-w-0 grid-cols-1 gap-3"
+            : "grid w-full min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-5"
+        }
+      >
         {latestOpportunities.map((item) => (
           <article
             key={String(item.id)}
@@ -777,14 +792,17 @@ async function LatestOpportunitiesSection({
                 <p className="mb-1 line-clamp-1 break-words text-[10px] font-semibold uppercase tracking-wide text-blue-700">
                   {formatList(item.category)}
                 </p>
+
                 <h3 className="line-clamp-2 min-h-[2.25rem] break-words text-sm font-bold leading-snug text-gray-900">
                   {item.title}
                 </h3>
+
                 {item.organization && (
                   <p className="mt-1 line-clamp-1 break-words text-[11px] text-gray-600">
                     {item.organization}
                   </p>
                 )}
+
                 <div className="mt-1.5 space-y-0.5 overflow-hidden break-words text-[11px] leading-4 text-gray-600">
                   {item.country && (
                     <p className="line-clamp-1">
@@ -792,12 +810,14 @@ async function LatestOpportunitiesSection({
                       {item.country}
                     </p>
                   )}
+
                   {item.funding && (
                     <p className="line-clamp-1">
                       <span className="font-semibold">Funding:</span>{" "}
                       {item.funding}
                     </p>
                   )}
+
                   {item.deadline && (
                     <p className="line-clamp-1">
                       <span className="font-semibold">Deadline:</span>{" "}
@@ -805,6 +825,7 @@ async function LatestOpportunitiesSection({
                     </p>
                   )}
                 </div>
+
                 <span className="mt-auto pt-1 text-[11px] font-semibold text-blue-700">
                   View opportunity →
                 </span>
@@ -840,6 +861,7 @@ async function OpportunityDetailsContent({ params }: PageProps) {
 
   const relatedOpportunitiesPromise =
     getRelatedOpportunities(opportunity, today);
+
   const latestOpportunitiesPromise =
     getLatestOpportunities(opportunity, today);
 
@@ -910,158 +932,158 @@ async function OpportunityDetailsContent({ params }: PageProps) {
 
         <div className="grid w-full min-w-0 grid-cols-1 items-start gap-8 lg:grid-cols-[minmax(0,1fr)_320px] 2xl:grid-cols-[minmax(0,1fr)_360px]">
           <div className="w-full min-w-0">
-          <article className="w-full min-w-0">
-            <div className="w-full min-w-0 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-7 lg:p-9">
-              {expired && (
-                <div
-                  role="status"
-                  className="mb-6 flex min-w-0 items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-red-800"
-                >
-                  <span aria-hidden="true" className="text-xl">
-                    ⛔
-                  </span>
+            <article className="w-full min-w-0">
+              <div className="w-full min-w-0 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-7 lg:p-9">
+                {expired && (
+                  <div
+                    role="status"
+                    className="mb-6 flex min-w-0 items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-red-800"
+                  >
+                    <span aria-hidden="true" className="text-xl">
+                      ⛔
+                    </span>
+
+                    <div className="min-w-0">
+                      <p className="font-bold">Application Closed</p>
+                      <p className="mt-1 text-sm leading-6">
+                        The application deadline for this opportunity has
+                        passed. You can still review the details, but the
+                        listing is no longer presented as open for applications.
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                <p className="mb-3 break-words text-sm font-semibold uppercase tracking-wide text-blue-700">
+                  {categories}
+                </p>
+
+                <h1 className="mb-4 break-words text-2xl font-bold leading-tight text-gray-900 sm:text-3xl lg:text-4xl">
+                  {opportunity.title}
+                </h1>
+
+                {opportunity.organization && (
+                  <p className="mb-6 break-words text-base text-gray-600 sm:text-lg">
+                    Offered by {opportunity.organization}
+                  </p>
+                )}
+
+                <div className="mb-8 grid min-w-0 grid-cols-1 gap-4 rounded-xl bg-gray-50 p-4 sm:grid-cols-2 sm:p-5">
+                  <div className="min-w-0">
+                    <p className="text-sm text-gray-500">Location</p>
+                    <p className="mt-1 break-words font-semibold">
+                      {opportunity.country || "Not specified"}
+                    </p>
+                  </div>
 
                   <div className="min-w-0">
-                    <p className="font-bold">Application Closed</p>
-                    <p className="mt-1 text-sm leading-6">
-                      The application deadline for this opportunity has
-                      passed. You can still review the details, but the
-                      listing is no longer presented as open for applications.
+                    <p className="text-sm text-gray-500">Funding</p>
+                    <p className="mt-1 break-words font-semibold">
+                      {opportunity.funding || "Not specified"}
                     </p>
                   </div>
-                </div>
-              )}
 
-              <p className="mb-3 break-words text-sm font-semibold uppercase tracking-wide text-blue-700">
-                {categories}
-              </p>
+                  <div className="min-w-0">
+                    <p className="text-sm text-gray-500">Study level</p>
+                    <p className="mt-1 break-words font-semibold">
+                      {studyLevels}
+                    </p>
+                  </div>
 
-              <h1 className="mb-4 break-words text-2xl font-bold leading-tight text-gray-900 sm:text-3xl lg:text-4xl">
-                {opportunity.title}
-              </h1>
+                  <div className="min-w-0">
+                    <p className="text-sm text-gray-500">Field of study</p>
+                    <p className="mt-1 break-words font-semibold">
+                      {fields}
+                    </p>
+                  </div>
 
-              {opportunity.organization && (
-                <p className="mb-6 break-words text-base text-gray-600 sm:text-lg">
-                  Offered by {opportunity.organization}
-                </p>
-              )}
+                  <div className="min-w-0 sm:col-span-2">
+                    <p className="text-sm text-gray-500">
+                      Application deadline
+                    </p>
 
-              <div className="mb-8 grid min-w-0 grid-cols-1 gap-4 rounded-xl bg-gray-50 p-4 sm:grid-cols-2 sm:p-5">
-                <div className="min-w-0">
-                  <p className="text-sm text-gray-500">Location</p>
-                  <p className="mt-1 break-words font-semibold">
-                    {opportunity.country || "Not specified"}
-                  </p>
-                </div>
+                    <p className="mt-1 break-words font-semibold">
+                      {formatDate(opportunity.deadline)}
+                    </p>
 
-                <div className="min-w-0">
-                  <p className="text-sm text-gray-500">Funding</p>
-                  <p className="mt-1 break-words font-semibold">
-                    {opportunity.funding || "Not specified"}
-                  </p>
-                </div>
-
-                <div className="min-w-0">
-                  <p className="text-sm text-gray-500">Study level</p>
-                  <p className="mt-1 break-words font-semibold">
-                    {studyLevels}
-                  </p>
+                    {expired && (
+                      <p className="mt-2 inline-flex max-w-full items-center rounded-full border border-red-200 bg-red-50 px-3 py-1 text-sm font-semibold text-red-700">
+                        Application Closed
+                      </p>
+                    )}
+                  </div>
                 </div>
 
-                <div className="min-w-0">
-                  <p className="text-sm text-gray-500">Field of study</p>
-                  <p className="mt-1 break-words font-semibold">
-                    {fields}
-                  </p>
-                </div>
+                {opportunity.image_url && (
+                  <div className="mb-8 w-full min-w-0">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={opportunity.image_url}
+                      alt={opportunity.title}
+                      className="block h-auto max-h-none w-full rounded-xl object-contain"
+                    />
+                  </div>
+                )}
 
-                <div className="min-w-0 sm:col-span-2">
-                  <p className="text-sm text-gray-500">
-                    Application deadline
-                  </p>
+                <section className="mb-8 min-w-0">
+                  <h2 className="mb-5 break-words text-xl font-bold text-gray-900 sm:text-2xl">
+                    {aboutHeading}
+                  </h2>
 
-                  <p className="mt-1 break-words font-semibold">
-                    {formatDate(opportunity.deadline)}
-                  </p>
-
-                  {expired && (
-                    <p className="mt-2 inline-flex max-w-full items-center rounded-full border border-red-200 bg-red-50 px-3 py-1 text-sm font-semibold text-red-700">
-                      Application Closed
+                  {opportunity.description ? (
+                    <div className="opportunity-description min-w-0 break-words text-justify text-base leading-7 text-gray-700 [overflow-wrap:anywhere] sm:text-[17px] sm:leading-8 lg:text-lg lg:leading-8 2xl:text-[19px]">
+                      <ReactMarkdown
+                        remarkPlugins={[remarkGfm]}
+                        components={markdownComponents}
+                      >
+                        {preparedDescription}
+                      </ReactMarkdown>
+                    </div>
+                  ) : (
+                    <p className="break-words text-justify text-base leading-7 text-gray-600 sm:text-[17px] lg:text-lg">
+                      Detailed information about this opportunity has not
+                      yet been provided. Visit the official application
+                      website for further information.
                     </p>
                   )}
-                </div>
+                </section>
+
+                {opportunity.application_link &&
+                  /^https?:\/\//i.test(
+                    opportunity.application_link.trim()
+                  ) && (
+                    <div className="mb-8 min-w-0 border-b border-gray-200 pb-7">
+                      {expired ? (
+                        <div
+                          aria-disabled="true"
+                          className="inline-flex max-w-full cursor-not-allowed items-center justify-center gap-2 rounded-lg border border-red-200 bg-red-50 px-5 py-3 text-center font-semibold text-red-700 sm:px-6"
+                        >
+                          <span aria-hidden="true">🔒</span>
+                          Application Closed
+                        </div>
+                      ) : (
+                        <a
+                          href={opportunity.application_link.trim()}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex max-w-full items-center justify-center rounded-lg bg-blue-700 px-5 py-3 text-center font-semibold text-white transition hover:bg-blue-800 sm:px-6"
+                        >
+                          Visit Official Application Website
+                          <span aria-hidden="true" className="ml-2">
+                            ↗
+                          </span>
+                        </a>
+                      )}
+
+                      <p className="mt-3 break-words text-justify text-sm leading-6 text-gray-500 sm:text-base sm:leading-7">
+                        {expired
+                          ? "The listed deadline has passed. Check the official website to see whether the organisation has announced an extension or a new application period."
+                          : "Check the official website for the latest eligibility requirements, application instructions and deadlines."}
+                      </p>
+                    </div>
+                  )}
               </div>
-
-              {opportunity.image_url && (
-                <div className="mb-8 w-full min-w-0">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={opportunity.image_url}
-                    alt={opportunity.title}
-                    className="block h-auto max-h-none w-full rounded-xl object-contain"
-                  />
-                </div>
-              )}
-
-              <section className="mb-8 min-w-0">
-                <h2 className="mb-5 break-words text-xl font-bold text-gray-900 sm:text-2xl">
-                  {aboutHeading}
-                </h2>
-
-                {opportunity.description ? (
-                  <div className="opportunity-description min-w-0 break-words text-justify text-base leading-7 text-gray-700 [overflow-wrap:anywhere] sm:text-[17px] sm:leading-8 lg:text-lg lg:leading-8 2xl:text-[19px]">
-                    <ReactMarkdown
-                      remarkPlugins={[remarkGfm]}
-                      components={markdownComponents}
-                    >
-                      {preparedDescription}
-                    </ReactMarkdown>
-                  </div>
-                ) : (
-                  <p className="break-words text-justify text-base leading-7 text-gray-600 sm:text-[17px] lg:text-lg">
-                    Detailed information about this opportunity has not
-                    yet been provided. Visit the official application
-                    website for further information.
-                  </p>
-                )}
-              </section>
-
-              {opportunity.application_link &&
-                /^https?:\/\//i.test(
-                  opportunity.application_link.trim()
-                ) && (
-                  <div className="mb-8 min-w-0 border-b border-gray-200 pb-7">
-                    {expired ? (
-                      <div
-                        aria-disabled="true"
-                        className="inline-flex max-w-full cursor-not-allowed items-center justify-center gap-2 rounded-lg border border-red-200 bg-red-50 px-5 py-3 text-center font-semibold text-red-700 sm:px-6"
-                      >
-                        <span aria-hidden="true">🔒</span>
-                        Application Closed
-                      </div>
-                    ) : (
-                      <a
-                        href={opportunity.application_link.trim()}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex max-w-full items-center justify-center rounded-lg bg-blue-700 px-5 py-3 text-center font-semibold text-white transition hover:bg-blue-800 sm:px-6"
-                      >
-                        Visit Official Application Website
-                        <span aria-hidden="true" className="ml-2">
-                          ↗
-                        </span>
-                      </a>
-                    )}
-
-                    <p className="mt-3 break-words text-justify text-sm leading-6 text-gray-500 sm:text-base sm:leading-7">
-                      {expired
-                        ? "The listed deadline has passed. Check the official website to see whether the organisation has announced an extension or a new application period."
-                        : "Check the official website for the latest eligibility requirements, application instructions and deadlines."}
-                    </p>
-                  </div>
-                )}
-            </div>
-          </article>
+            </article>
           </div>
 
           <aside className="hidden min-w-0 lg:sticky lg:top-6 lg:block">

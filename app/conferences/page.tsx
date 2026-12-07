@@ -2,7 +2,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import OpportunityListing from "@/app/components/OpportunityListing";
-import { getPublishedOpportunities } from "@/lib/opportunities-server";
 
 export const metadata: Metadata = {
   title: "Conferences | International Academic and Professional Conferences",
@@ -13,15 +12,8 @@ export const metadata: Metadata = {
   },
 };
 
-async function ConferencesContent() {
-  const opportunities = await getPublishedOpportunities();
-
-  return (
-    <OpportunityListing
-      category="conferences"
-      initialOpportunities={opportunities}
-    />
-  );
+function ConferencesContent() {
+  return <OpportunityListing category="conferences" />;
 }
 
 export default function ConferencesPage() {

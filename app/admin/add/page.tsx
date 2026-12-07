@@ -11,7 +11,7 @@ import {
 } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { supabase } from "@/lib/supabase";
+import { supabase } from "@/lib/supabase"; // Temporary: image storage only; authentication uses secure session cookies.
 
 const categories = [
   "Scholarship",
@@ -295,16 +295,21 @@ export default function AdminAddOpportunity() {
 
     async function checkAuthentication() {
       try {
-        const {
-          data: { user },
-          error,
-        } = await supabase.auth.getUser();
+        const response = await fetch("/api/admin/session", {
+          method: "GET",
+          credentials: "same-origin",
+          cache: "no-store",
+        });
 
-        if (error) throw error;
+        if (!response.ok) {
+          throw new Error("Unable to verify your administrator session.");
+        }
+
+        const session = await response.json();
 
         if (!active) return;
 
-        if (!user) {
+        if (!session.authenticated) {
           router.replace("/admin/login");
           return;
         }
@@ -688,18 +693,6 @@ export default function AdminAddOpportunity() {
     let uploadedImagePath: string | null = null;
 
     try {
-      const {
-        data: { user },
-        error: authError,
-      } = await supabase.auth.getUser();
-
-      if (authError) throw authError;
-
-      if (!user) {
-        router.replace("/admin/login");
-        return;
-      }
-
       let imageUrl: string | null = null;
 
       if (selectedImage) {
@@ -730,13 +723,23 @@ export default function AdminAddOpportunity() {
           : null,
       };
 
-      const { error: insertError } = await supabase
-        .from("Opportunities")
-        .insert(opportunityData);
 
-      if (insertError) {
-        throw insertError;
+      const response = await fetch("/api/admin/opportunities", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(opportunityData),
+      });
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          result.error || "Unable to save the opportunity."
+        );
       }
+
 
       // The database record was saved successfully.
       // Do not remove the uploaded image after this point.

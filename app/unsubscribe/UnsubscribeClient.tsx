@@ -4,7 +4,6 @@
 import { useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { supabase } from "@/lib/supabase";
 
 type UnsubscribeStatus =
   | "confirm"
@@ -33,23 +32,17 @@ export default function UnsubscribeClient() {
     setMessage("");
 
     try {
-      const { data, error } = await supabase.functions.invoke(
-        "unsubscribe",
-        {
-          body: { email },
-        }
-      );
+      const response = await fetch("/api/unsubscribe", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ email }),
+      });
 
-      if (error) {
-        console.error("Unsubscribe error:", error);
-        setStatus("error");
-        setMessage(
-          error.message || "Unable to unsubscribe. Please try again."
-        );
-        return;
-      }
+      const data = await response.json();
 
-      if (!data?.success) {
+      if (!response.ok || !data?.success) {
         setStatus("error");
         setMessage(
           data?.error || "Unable to unsubscribe. Please try again."

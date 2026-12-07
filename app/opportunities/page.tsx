@@ -1,7 +1,5 @@
 
 import type { Metadata } from "next";
-import { createClient } from "@supabase/supabase-js";
-import { unstable_cache } from "next/cache";
 import { Suspense } from "react";
 import OpportunityListing from "@/app/components/OpportunityListing";
 
@@ -13,93 +11,6 @@ export const metadata: Metadata = {
     canonical: "/opportunities",
   },
 };
-
-type Opportunity = {
-  id: string | number;
-  title: string;
-  organization: string | null;
-  category: string[] | string | null;
-  country: string | null;
-  study_level: string[] | string | null;
-  field: string[] | string | null;
-  funding: string | null;
-  deadline: string | null;
-  application_link: string | null;
-  image_url: string | null;
-  featured: boolean | null;
-  slug: string | null;
-  created_at: string | null;
-  publish_at: string | null;
-  publication_status: string | null;
-  description: string | null;
-};
-
-type OpportunityRow = Opportunity;
-
-function shortenDescription(
-  description: string | null,
-  maxLength = 180
-): string | null {
-  if (!description) return null;
-
-  const cleaned = description.replace(/\s+/g, " ").trim();
-
-  if (cleaned.length <= maxLength) return cleaned;
-
-  const shortened = cleaned.slice(0, maxLength);
-  const lastSpace = shortened.lastIndexOf(" ");
-
-  const readable =
-    lastSpace > 120 ? shortened.slice(0, lastSpace) : shortened;
-
-  return `${readable.trimEnd()}…`;
-}
-
-const getCachedOpportunities = unstable_cache(
-  async (): Promise<Opportunity[]> => {
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-
-    if (!supabaseUrl || !supabaseAnonKey) {
-      console.error("Supabase configuration is missing.");
-      return [];
-    }
-
-    const supabase = createClient(supabaseUrl, supabaseAnonKey);
-
-    const now = new Date().toISOString();
-
-    const { data, error } = await supabase
-      .from("Opportunities")
-      .select(
-        "id, title, organization, category, country, study_level, field, funding, deadline, application_link, image_url, featured, slug, created_at, publish_at, description, publication_status"
-      )
-      .eq("publication_status", "published")
-      .or(`publish_at.is.null,publish_at.lte.${now}`)
-      .order("publish_at", {
-        ascending: false,
-        nullsFirst: false,
-      })
-      .order("created_at", { ascending: false })
-      .limit(1000);
-
-    if (error) {
-      console.error("Unable to load opportunities:", error.message);
-      return [];
-    }
-
-    return ((data ?? []) as OpportunityRow[]).map((opportunity) => ({
-      ...opportunity,
-      description: shortenDescription(opportunity.description),
-    }));
-  },
-  ["all-opportunities-listing-v5"],
-  {
-    // Refresh frequently so newly published scheduled records appear promptly.
-    revalidate: 30,
-    tags: ["opportunities"],
-  }
-);
 
 function OpportunitiesLoading() {
   return (
@@ -135,21 +46,8 @@ function OpportunitiesLoading() {
   );
 }
 
-async function OpportunitiesContent() {
-  let opportunities: Opportunity[] = [];
-
-  try {
-    opportunities = await getCachedOpportunities();
-  } catch (error) {
-    console.error("Unexpected error loading opportunities:", error);
-  }
-
-  return (
-    <OpportunityListing
-      category="all"
-      initialOpportunities={opportunities}
-    />
-  );
+function OpportunitiesContent() {
+  return <OpportunityListing category="all" />;
 }
 
 export default function OpportunitiesPage() {
